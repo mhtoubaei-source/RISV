@@ -1,0 +1,69 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --app-font: 'Vazirmatn', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, sans-serif;
+  --accent-primary: #0F172A;
+  --accent-primary-hover: #1E293B;
+  --accent-soft: #F1F5F9;
+  --accent-text: #0F172A;
+}
+
+@layer base {
+  html {
+    font-family: var(--app-font);
+    direction: rtl;
+  }
+
+  body {
+    font-family: var(--app-font);
+    background-color: #F8FAFC;
+    color: #0F172A;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  html.dark body {
+    background-color: #0B1120;
+    color: #F1F5F9;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.bg-accent {
+  background-color: var(--accent-primary);
+}
+.bg-accent:hover {
+  background-color: var(--accent-primary-hover);
+}
+.text-accent {
+  color: var(--accent-text);
+}
+.bg-accent-soft {
+  background-color: var(--accent-soft);
+}
+
+/* Subtle custom scrollbars for horizontal data grids */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 9999px;
+}
+
+html.dark ::-webkit-scrollbar-thumb {
+  background: #334155;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94A3B8;
+}

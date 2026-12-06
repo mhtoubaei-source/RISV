@@ -1,0 +1,247 @@
+import React, {useRef} from 'react';
+import {
+  AlertCircle,
+  Columns3,
+  FileSpreadsheet,
+  FileUp,
+  Search,
+  X,
+} from 'lucide-react';
+import {QuickFilterType} from '../types/research';
+import {toPersianDigits} from '../utils/dateAndFormat';
+
+interface KPICounts {
+  total: number;
+  myAction: number;
+  awaitingReviewers: number;
+  readyForChair: number;
+  delayed: number;
+  openFinance: number;
+}
+
+interface TopDashboardBarProps {
+  counts: KPICounts;
+  activeFilter: QuickFilterType;
+  delayThresholdDays: number;
+  onSelectFilter: (filter: QuickFilterType) => void;
+  searchQuery: string;
+  onSearchChange: (q: string) => void;
+  onExportExcel: () => void;
+  onImportExcel: (file: File) => void;
+  onOpenColumnManager: () => void;
+}
+
+export const TopDashboardBar: React.FC<TopDashboardBarProps> = ({
+  counts,
+  activeFilter,
+  delayThresholdDays,
+  onSelectFilter,
+  searchQuery,
+  onSearchChange,
+  onExportExcel,
+  onImportExcel,
+  onOpenColumnManager,
+}) => {
+  const excelInputRef = useRef<HTMLInputElement>(null);
+
+  const kpiCards: Array<{
+    id: string;
+    label: string;
+    value: number;
+    hint: string;
+    targetFilter: QuickFilterType;
+    highlightTone: string;
+  }> = [
+    {
+      id: 'kpi_total',
+      label: 'تعداد کل پژوهش‌ها',
+      value: counts.total,
+      hint: 'کل پرونده‌های فعال و ثبت‌شده',
+      targetFilter: 'all',
+      highlightTone: 'text-slate-900 dark:text-slate-100',
+    },
+    {
+      id: 'kpi_action',
+      label: 'نیاز به اقدام فوری من',
+      value: counts.myAction,
+      hint: 'تحویل مقاله، اصلاح ارزیابی، کرسی یا گواهی',
+      targetFilter: 'my_action',
+      highlightTone:
+        counts.myAction > 0
+          ? 'text-amber-700 dark:text-amber-400'
+          : 'text-slate-900 dark:text-slate-100',
+    },
+    {
+      id: 'kpi_review',
+      label: 'در انتظار ارزیابی',
+      value: counts.awaitingReviewers,
+      hint: 'ارجاع‌شده به ارزیابان ۱، ۲ یا ۳',
+      targetFilter: 'awaiting_reviewers',
+      highlightTone: 'text-sky-700 dark:text-sky-400',
+    },
+    {
+      id: 'kpi_chair',
+      label: 'آماده برگزاری کرسی',
+      value: counts.readyForChair,
+      hint: 'فرم کرسی یا در انتظار برگزاری کرسی',
+      targetFilter: 'all',
+      highlightTone: 'text-emerald-700 dark:text-emerald-400',
+    },
+  ];
+
+  const filterButtons: Array<{
+    id: QuickFilterType;
+    label: string;
+    count: number;
+    isAlert?: boolean;
+  }> = [
+    {id: 'all', label: 'همه موارد', count: counts.total},
+    {id: 'my_action', label: 'نیاز به اقدام من', count: counts.myAction},
+    {id: 'awaiting_reviewers', label: 'منتظر ارزیابان', count: counts.awaitingReviewers},
+    {
+      id: 'delayed',
+      label: `موارد تاخیردار (بیش از ${toPersianDigits(delayThresholdDays)} روز)`,
+      count: counts.delayed,
+      isAlert: counts.delayed > 0,
+    },
+    {id: 'open_finance', label: 'موارد مالی باز', count: counts.openFinance},
+  ];
+
+  return (
+    <section className="space-y-4">
+      {/* Live KPI Cards */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {kpiCards.map((card) => {
+          const isSelected =
+            (card.id === 'kpi_total' && activeFilter === 'all') ||
+            (card.id === 'kpi_action' && activeFilter === 'my_action') ||
+            (card.id === 'kpi_review' && activeFilter === 'awaiting_reviewers');
+          return (
+            <button
+              key={card.id}
+              type="button"
+              onClick={() => onSelectFilter(card.targetFilter)}
+              className={`group flex flex-col justify-between rounded-xl border bg-white p-4 text-right transition dark:bg-slate-900 cursor-pointer ${
+                isSelected
+                  ? 'border-slate-400 ring-1 ring-slate-300 dark:border-slate-600 dark:ring-slate-700'
+                  : 'border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-300 sm:text-sm">
+                  {card.label}
+                </span>
+                <span
+                  className={`text-2xl font-bold tabular-nums sm:text-3xl ${card.highlightTone}`}
+                >
+                  {toPersianDigits(card.value)}
+                </span>
+              </div>
+              <p className="mt-2 truncate text-[11px] text-slate-400 dark:text-slate-500">
+                {card.hint}
+              </p>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Quick Filter Tabs + Search & Excel Tools */}
+      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900 lg:flex-row lg:items-center lg:justify-between">
+        {/* One-Click Filter Bar */}
+        <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+          {filterButtons.map((btn) => {
+            const active = activeFilter === btn.id;
+            return (
+              <button
+                key={btn.id}
+                type="button"
+                onClick={() => onSelectFilter(btn.id)}
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-accent text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-white/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white'
+                }`}
+              >
+                {btn.isAlert && !active && (
+                  <AlertCircle className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                )}
+                <span>{btn.label}</span>
+                <span
+                  className={`tabular-nums text-[11px] ${
+                    active ? 'text-white/75' : 'text-slate-400 dark:text-slate-500'
+                  }`}
+                >
+                  ({toPersianDigits(btn.count)})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Live Search + Excel Import/Export + Column Manager */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[220px] sm:w-64 sm:flex-initial">
+            <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="جستجو نام، عنوان پژوهش یا استاد..."
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pr-9 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-slate-500 dark:focus:bg-slate-800"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => onSearchChange('')}
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                title="پاک کردن جستجو"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => excelInputRef.current?.click()}
+            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <FileUp className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+            <span>ورود از اکسل/CSV</span>
+          </button>
+          <input
+            ref={excelInputRef}
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) {
+                onImportExcel(file);
+                e.target.value = '';
+              }
+            }}
+          />
+
+          <button
+            type="button"
+            onClick={onExportExcel}
+            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+            <span>خروجی اکسل</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenColumnManager}
+            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Columns3 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+            <span>مدیریت ستون‌ها</span>
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+};

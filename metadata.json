@@ -1,0 +1,6 @@
+{
+  "name": "سامانه مدیریت پژوهش‌های هسته‌های علمی",
+  "description": "مدیریت و پیگیری یکپارچه پژوهش‌ها، وضعیت ارزیابی، امور مالی و سیر پیشرفت هسته‌های علمی",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

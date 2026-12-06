@@ -1,0 +1,140 @@
+import React, {useRef} from 'react';
+import {
+  Building2,
+  Download,
+  GitCommitHorizontal,
+  Plus,
+  Settings,
+  Upload,
+} from 'lucide-react';
+import {PWAInstallButton} from './PWAInstallControls';
+
+interface HeaderBarProps {
+  activeNucleusName: string;
+  onOpenNucleusModal: () => void;
+  onOpenTimelineModal: () => void;
+  onOpenSettingsModal: () => void;
+  onAddNewRecord: () => void;
+  onExportJSON: () => void;
+  onImportJSON: (file: File) => void;
+}
+
+export const HeaderBar: React.FC<HeaderBarProps> = ({
+  activeNucleusName,
+  onOpenNucleusModal,
+  onOpenTimelineModal,
+  onOpenSettingsModal,
+  onAddNewRecord,
+  onExportJSON,
+  onImportJSON,
+}) => {
+  const jsonInputRef = useRef<HTMLInputElement>(null);
+
+  return (
+    <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/95">
+      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        {/* Brand & Active Nucleus Context */}
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-amber-200">
+            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <ellipse cx="12" cy="12" rx="9" ry="3.5" transform="rotate(30 12 12)" />
+              <ellipse cx="12" cy="12" rx="9" ry="3.5" transform="rotate(-30 12 12)" />
+              <ellipse cx="12" cy="12" rx="9" ry="3.5" transform="rotate(90 12 12)" />
+              <circle cx="12" cy="12" r="1.8" fill="currentColor" />
+            </svg>
+          </div>
+          <div className="min-w-0">
+            <h1 className="truncate text-sm font-bold text-slate-900 dark:text-slate-100 sm:text-base">
+              مدیریت یکپارچه پژوهش‌های هسته‌های علمی
+            </h1>
+            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+              {activeNucleusName}
+            </p>
+          </div>
+        </div>
+
+        {/* Nucleus Icons + Backup + Settings + PWA + Primary Action */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenNucleusModal}
+            title="مشخصات هسته علمی، اعضا و گزارش‌های دوره‌ای"
+            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Building2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+            <span>مشخصات هسته</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenTimelineModal}
+            title="نمای تایم‌لاین سیر کلی فعالیت هسته"
+            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <GitCommitHorizontal className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            <span>سیر کلی هسته</span>
+          </button>
+
+          <div className="hidden h-5 w-px bg-slate-200 dark:bg-slate-700 sm:block" aria-hidden="true" />
+
+          {/* Full JSON Backup / Restore */}
+          <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+            <button
+              type="button"
+              onClick={onExportJSON}
+              title="دریافت فایل پشتیبان کامل (JSON) برای انتقال بین دستگاه‌ها"
+              className="flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-white hover:shadow-xs dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5 text-slate-600 dark:text-slate-300" />
+              <span className="hidden md:inline">پشتیبان‌گیری کامل</span>
+              <span className="md:hidden">پشتیبان</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => jsonInputRef.current?.click()}
+              title="بازیابی اطلاعات از فایل پشتیبان (JSON)"
+              className="flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-white hover:shadow-xs dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Upload className="h-3.5 w-3.5 text-slate-600 dark:text-slate-300" />
+              <span className="hidden md:inline">بازیابی</span>
+            </button>
+            <input
+              ref={jsonInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  onImportJSON(file);
+                  e.target.value = '';
+                }
+              }}
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenSettingsModal}
+            title="تنظیمات اندازه فونت، نوع قلم، رنگ پوسته و تنظیمات عمومی"
+            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Settings className="h-4 w-4 text-slate-600 dark:text-slate-300" />
+            <span>تنظیمات</span>
+          </button>
+
+          <PWAInstallButton />
+
+          <button
+            type="button"
+            onClick={onAddNewRecord}
+            className="flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-white transition whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            <span>ثبت پژوهش جدید</span>
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+};
