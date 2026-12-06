@@ -18,6 +18,33 @@ import {
 } from '../types/research';
 import {calculateDwellDays} from './dateAndFormat';
 
+function normalizeStatusOptions(
+  raw: unknown,
+  fallback: StatusOption[],
+): StatusOption[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return fallback;
+  }
+  const seenIds = new Set<string>();
+  const valid: StatusOption[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const candidate = item as Partial<StatusOption>;
+    const id = typeof candidate.id === 'string' ? candidate.id.trim() : '';
+    const label = typeof candidate.label === 'string' ? candidate.label.trim() : '';
+    if (!id || !label || seenIds.has(id)) continue;
+    seenIds.add(id);
+    valid.push({
+      id,
+      label,
+      bgColor: typeof candidate.bgColor === 'string' && candidate.bgColor ? candidate.bgColor : '#E2E8F0',
+      textColor:
+        typeof candidate.textColor === 'string' && candidate.textColor ? candidate.textColor : '#1E293B',
+    });
+  }
+  return valid.length > 0 ? valid : fallback;
+}
+
 export function loadDatabase(): AppDatabase {
   if (typeof window === 'undefined') {
     return createInitialDatabase();
@@ -38,18 +65,18 @@ export function loadDatabase(): AppDatabase {
       version: parsed.version ?? 1,
       records: parsed.records,
       columns: Array.isArray(parsed.columns) && parsed.columns.length > 0 ? parsed.columns : DEFAULT_COLUMNS,
-      institutionOptions:
-        Array.isArray(parsed.institutionOptions) && parsed.institutionOptions.length > 0
-          ? parsed.institutionOptions
-          : DEFAULT_INSTITUTION_OPTIONS,
-      researcherOptions:
-        Array.isArray(parsed.researcherOptions) && parsed.researcherOptions.length > 0
-          ? parsed.researcherOptions
-          : DEFAULT_RESEARCHER_OPTIONS,
-      financeOptions:
-        Array.isArray(parsed.financeOptions) && parsed.financeOptions.length > 0
-          ? parsed.financeOptions
-          : DEFAULT_FINANCE_OPTIONS,
+      institutionOptions: normalizeStatusOptions(
+        parsed.institutionOptions,
+        DEFAULT_INSTITUTION_OPTIONS,
+      ),
+      researcherOptions: normalizeStatusOptions(
+        parsed.researcherOptions,
+        DEFAULT_RESEARCHER_OPTIONS,
+      ),
+      financeOptions: normalizeStatusOptions(
+        parsed.financeOptions,
+        DEFAULT_FINANCE_OPTIONS,
+      ),
       nuclei: Array.isArray(parsed.nuclei) && parsed.nuclei.length > 0 ? parsed.nuclei : fallback.nuclei,
       activeNucleusId: parsed.activeNucleusId || fallback.activeNucleusId,
       settings: normalizeSettings(parsed.settings),
@@ -394,18 +421,18 @@ export function validateBackupJSON(rawText: string): AppDatabase {
     version: parsed.version ?? 1,
     records: parsed.records,
     columns: Array.isArray(parsed.columns) && parsed.columns.length > 0 ? parsed.columns : DEFAULT_COLUMNS,
-    institutionOptions:
-      Array.isArray(parsed.institutionOptions) && parsed.institutionOptions.length > 0
-        ? parsed.institutionOptions
-        : DEFAULT_INSTITUTION_OPTIONS,
-    researcherOptions:
-      Array.isArray(parsed.researcherOptions) && parsed.researcherOptions.length > 0
-        ? parsed.researcherOptions
-        : DEFAULT_RESEARCHER_OPTIONS,
-    financeOptions:
-      Array.isArray(parsed.financeOptions) && parsed.financeOptions.length > 0
-        ? parsed.financeOptions
-        : DEFAULT_FINANCE_OPTIONS,
+    institutionOptions: normalizeStatusOptions(
+      parsed.institutionOptions,
+      DEFAULT_INSTITUTION_OPTIONS,
+    ),
+    researcherOptions: normalizeStatusOptions(
+      parsed.researcherOptions,
+      DEFAULT_RESEARCHER_OPTIONS,
+    ),
+    financeOptions: normalizeStatusOptions(
+      parsed.financeOptions,
+      DEFAULT_FINANCE_OPTIONS,
+    ),
     nuclei: Array.isArray(parsed.nuclei) && parsed.nuclei.length > 0 ? parsed.nuclei : fallback.nuclei,
     activeNucleusId: parsed.activeNucleusId || fallback.activeNucleusId,
     settings: normalizeSettings(parsed.settings),

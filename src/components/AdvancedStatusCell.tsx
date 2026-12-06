@@ -10,6 +10,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import {COLOR_PALETTE} from '../data/defaults';
 import {StatusOption} from '../types/research';
 import {calculateDwellDays, toPersianDigits} from '../utils/dateAndFormat';
 
@@ -21,6 +22,11 @@ interface AdvancedStatusCellProps {
   delayThresholdDays?: number;
   onSelectStatus: (newStatusId: string) => void;
   onUpdateAssignees: (newAssignees: string[]) => void;
+  onQuickCreateOption: (payload: {
+    label: string;
+    bgColor: string;
+    textColor: string;
+  }) => {ok: boolean; message?: string};
   onOpenOptionsManager: () => void;
 }
 
@@ -32,20 +38,30 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
   delayThresholdDays = 10,
   onSelectStatus,
   onUpdateAssignees,
+  onQuickCreateOption,
   onOpenOptionsManager,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [addingTag, setAddingTag] = useState(false);
   const [tagDraft, setTagDraft] = useState('');
+
+  // Quick-add status option directly inside dropdown
+  const [creatingOption, setCreatingOption] = useState(false);
+  const [newOptionLabel, setNewOptionLabel] = useState('');
+  const [newOptionBg, setNewOptionBg] = useState(COLOR_PALETTE[0].bgColor);
+  const [newOptionText, setNewOptionText] = useState(COLOR_PALETTE[0].textColor);
+  const [createError, setCreateError] = useState('');
+
   const [menuPos, setMenuPos] = useState<{top: number; left: number; width: number}>({
     top: 0,
     left: 0,
-    width: 280,
+    width: 300,
   });
 
   const triggerRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
+  const newOptionInputRef = useRef<HTMLInputElement>(null);
 
   const currentOption =
     options.find((o) => o.id === currentOptionId) ??
@@ -66,12 +82,22 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
   }, [addingTag]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (creatingOption) {
+      newOptionInputRef.current?.focus();
+    }
+  }, [creatingOption]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setCreatingOption(false);
+      setCreateError('');
+      return;
+    }
 
     const updatePosition = () => {
       if (!triggerRef.current) return;
       const rect = triggerRef.current.getBoundingClientRect();
-      const menuWidth = Math.max(285, rect.width);
+      const menuWidth = Math.max(305, rect.width);
       const viewportWidth = window.innerWidth;
       const viewportHeight = window.innerHeight;
 
@@ -81,8 +107,9 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
         left = viewportWidth - menuWidth - 12;
       }
 
-      const estimatedHeight = 340;
-      const openUpward = rect.bottom + estimatedHeight > viewportHeight && rect.top > estimatedHeight;
+      const estimatedHeight = creatingOption ? 440 : 370;
+      const openUpward =
+        rect.bottom + estimatedHeight > viewportHeight && rect.top > estimatedHeight;
       const top = openUpward ? rect.top - estimatedHeight - 4 : rect.bottom + 6;
 
       setMenuPos({top: Math.max(8, top), left, width: menuWidth});
@@ -112,7 +139,7 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
       window.removeEventListener('resize', handleScrollOrResize);
       window.removeEventListener('scroll', handleScrollOrResize, true);
     };
-  }, [isOpen]);
+  }, [isOpen, creatingOption]);
 
   const handleAddAssignee = () => {
     const trimmed = tagDraft.trim();
@@ -132,6 +159,27 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
 
   const handleRemoveAssignee = (name: string) => {
     onUpdateAssignees(assignees.filter((a) => a !== name));
+  };
+
+  const handleCommitNewOption = () => {
+    const trimmed = newOptionLabel.trim();
+    if (!trimmed) {
+      setCreateError('عنوان گزینه نمی‌تواند خالی باشد.');
+      return;
+    }
+    const res = onQuickCreateOption({
+      label: trimmed,
+      bgColor: newOptionBg,
+      textColor: newOptionText,
+    });
+    if (!res.ok) {
+      setCreateError(res.message || 'امکان افزودن گزینه وجود ندارد.');
+      return;
+    }
+    setNewOptionLabel('');
+    setCreateError('');
+    setCreatingOption(false);
+    setIsOpen(false);
   };
 
   return (
@@ -257,7 +305,7 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
             }}
             className="rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900 text-[14px]"
           >
-            <div className="max-h-60 overflow-y-auto p-1.5 space-y-1">
+            <div className="max-h-56 overflow-y-auto p-1.5 space-y-1">
               {options.map((opt) => {
                 const selected = opt.id === currentOptionId;
                 return (
@@ -286,6 +334,97 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
                   </button>
                 );
               })}
+            </div>
+
+            {/* Direct Inline Add New Status Option Inside Dropdown */}
+            <div className="border-t border-slate-100 px-2.5 py-2 dark:border-slate-800">
+              {creatingOption ? (
+                <div className="space-y-2 rounded-lg border border-indigo-200 bg-indigo-50/40 p-2 dark:border-indigo-900/60 dark:bg-indigo-950/30">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[14px] font-semibold text-slate-800 dark:text-slate-200">
+                      گزینه وضعیت جدید
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreatingOption(false);
+                        setCreateError('');
+                      }}
+                      className="rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <input
+                    ref={newOptionInputRef}
+                    type="text"
+                    value={newOptionLabel}
+                    onChange={(e) => {
+                      setNewOptionLabel(e.target.value);
+                      if (createError) setCreateError('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleCommitNewOption();
+                      } else if (e.key === 'Escape') {
+                        setCreatingOption(false);
+                        setCreateError('');
+                      }
+                    }}
+                    placeholder="عنوان وضعیت جدید..."
+                    className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[14px] text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {COLOR_PALETTE.slice(0, 8).map((swatch) => (
+                      <button
+                        key={swatch.name}
+                        type="button"
+                        onClick={() => {
+                          setNewOptionBg(swatch.bgColor);
+                          setNewOptionText(swatch.textColor);
+                        }}
+                        title={swatch.name}
+                        className={`h-5 w-5 rounded border transition cursor-pointer ${
+                          newOptionBg === swatch.bgColor
+                            ? 'ring-2 ring-slate-900 ring-offset-1 dark:ring-slate-200'
+                            : 'border-black/15'
+                        }`}
+                        style={{backgroundColor: swatch.bgColor}}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      value={newOptionBg}
+                      onChange={(e) => setNewOptionBg(e.target.value)}
+                      title="انتخاب رنگ دلخواه"
+                      className="h-5 w-5 cursor-pointer rounded border-0 bg-transparent p-0"
+                    />
+                  </div>
+                  {createError && (
+                    <p className="text-[12px] font-medium text-rose-600 dark:text-rose-400">
+                      {createError}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleCommitNewOption}
+                    className="flex w-full items-center justify-center gap-1 rounded-md bg-accent px-3 py-1.5 text-[14px] font-semibold text-white cursor-pointer"
+                  >
+                    <Check className="h-4 w-4" />
+                    <span>ثبت و انتخاب این گزینه</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setCreatingOption(true)}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-2.5 py-1.5 text-[14px] font-medium text-indigo-700 transition hover:border-indigo-400 hover:bg-indigo-50/60 dark:border-slate-700 dark:text-indigo-400 dark:hover:bg-indigo-950/40 cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>افزودن گزینه جدید به این منو</span>
+                </button>
+              )}
             </div>
 
             {/* Inline Quick Add Assignee Inside Dropdown */}
@@ -329,7 +468,7 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
                 className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-slate-50 px-3 py-2 text-[14px] font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
               >
                 <Settings2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                <span>مدیریت گزینه‌ها و رنگ‌ها</span>
+                <span>مدیریت همه گزینه‌ها و رنگ‌ها</span>
               </button>
             </div>
           </div>,

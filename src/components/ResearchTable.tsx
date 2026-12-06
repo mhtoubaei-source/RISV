@@ -48,7 +48,12 @@ interface ResearchTableProps {
   onUpdateCustomField: (recordId: string, columnKey: string, value: string) => void;
   onChangeStatus: (recordId: string, kind: 'institution' | 'researcher', newStatusId: string) => void;
   onUpdateAssignees: (recordId: string, kind: 'institution' | 'researcher', assignees: string[]) => void;
-  onOpenOptionsManager: (kind: StatusKind) => void;
+  onQuickCreateStatusOption: (
+    recordId: string,
+    kind: 'institution' | 'researcher',
+    payload: {label: string; bgColor: string; textColor: string},
+  ) => {ok: boolean; message?: string};
+  onOpenOptionsManager: (kind: StatusKind, recordId?: string) => void;
   onOpenHistory: (recordId: string) => void;
   onOpenFinance: (recordId: string) => void;
   onDeleteRecord: (recordId: string) => void;
@@ -163,6 +168,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
   onUpdateCustomField,
   onChangeStatus,
   onUpdateAssignees,
+  onQuickCreateStatusOption,
   onOpenOptionsManager,
   onOpenHistory,
   onOpenFinance,
@@ -189,9 +195,15 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
   const visibleColumns = columns.filter((col) => col.visible);
   const cellPy = tableDensity === 'compact' ? 'py-2' : 'py-3';
 
-  const effectiveInstId = quickInstId || institutionOptions[0]?.id || 'inst_awaiting_paper';
-  const effectiveResId = quickResId || researcherOptions[0]?.id || 'res_delivered';
-  const effectiveFinId = quickFinId || financeOptions[0]?.id || 'fin_unpaid';
+  const effectiveInstId = institutionOptions.some((o) => o.id === quickInstId)
+    ? quickInstId
+    : (institutionOptions[0]?.id ?? 'inst_awaiting_paper');
+  const effectiveResId = researcherOptions.some((o) => o.id === quickResId)
+    ? quickResId
+    : (researcherOptions[0]?.id ?? 'res_delivered');
+  const effectiveFinId = financeOptions.some((o) => o.id === quickFinId)
+    ? quickFinId
+    : (financeOptions[0]?.id ?? 'fin_unpaid');
 
   const handleCopyPhone = (recordId: string, phone: string) => {
     if (!phone) return;
@@ -598,7 +610,10 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                               onUpdateAssignees={(names) =>
                                 onUpdateAssignees(rec.id, 'institution', names)
                               }
-                              onOpenOptionsManager={() => onOpenOptionsManager('institution')}
+                              onQuickCreateOption={(payload) =>
+                                onQuickCreateStatusOption(rec.id, 'institution', payload)
+                              }
+                              onOpenOptionsManager={() => onOpenOptionsManager('institution', rec.id)}
                             />
                           </td>
                         );
@@ -620,7 +635,10 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                               onUpdateAssignees={(names) =>
                                 onUpdateAssignees(rec.id, 'researcher', names)
                               }
-                              onOpenOptionsManager={() => onOpenOptionsManager('researcher')}
+                              onQuickCreateOption={(payload) =>
+                                onQuickCreateStatusOption(rec.id, 'researcher', payload)
+                              }
+                              onOpenOptionsManager={() => onOpenOptionsManager('researcher', rec.id)}
                             />
                           </td>
                         );
@@ -1120,7 +1138,10 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                       onUpdateAssignees={(names) =>
                         onUpdateAssignees(rec.id, 'institution', names)
                       }
-                      onOpenOptionsManager={() => onOpenOptionsManager('institution')}
+                      onQuickCreateOption={(payload) =>
+                        onQuickCreateStatusOption(rec.id, 'institution', payload)
+                      }
+                      onOpenOptionsManager={() => onOpenOptionsManager('institution', rec.id)}
                     />
                   </div>
                   <div className="space-y-1">
@@ -1137,7 +1158,10 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                       onUpdateAssignees={(names) =>
                         onUpdateAssignees(rec.id, 'researcher', names)
                       }
-                      onOpenOptionsManager={() => onOpenOptionsManager('researcher')}
+                      onQuickCreateOption={(payload) =>
+                        onQuickCreateStatusOption(rec.id, 'researcher', payload)
+                      }
+                      onOpenOptionsManager={() => onOpenOptionsManager('researcher', rec.id)}
                     />
                   </div>
                 </div>

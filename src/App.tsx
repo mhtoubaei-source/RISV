@@ -71,7 +71,10 @@ export default function App() {
   const [showTimelineModal, setShowTimelineModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
-  const [optionsModalKind, setOptionsModalKind] = useState<StatusKind | null>(null);
+  const [optionsModalContext, setOptionsModalContext] = useState<{
+    kind: StatusKind;
+    recordId?: string;
+  } | null>(null);
   const [historyRecordId, setHistoryRecordId] = useState<string | null>(null);
   const [financeRecordId, setFinanceRecordId] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
@@ -89,6 +92,14 @@ export default function App() {
     setTimeout(() => {
       setToast((prev) => (prev?.id === id ? null : prev));
     }, 3800);
+  };
+
+  const commitDbUpdate = (updater: (prev: AppDatabase) => AppDatabase) => {
+    setDb((prev) => {
+      const next = updater(prev);
+      saveDatabase(next);
+      return next;
+    });
   };
 
   useEffect(() => {
@@ -503,12 +514,165 @@ export default function App() {
     }));
   };
 
-  // Status Options Management
-  const handleSaveStatusOptions = (kind: StatusKind, updated: StatusOption[]) => {
-    const fallbackId = updated[0]?.id ?? '';
-    const validIds = new Set(updated.map((o) => o.id));
+  // Status Options Management (Single Source of Truth + Immediate LocalStorage Persistence)
+  const handleAddStatusOption = (
+    kind: StatusKind,
+    payload: {label: string; bgColor: string; textColor: string},
+    targetRecordId?: string,
+  ): {ok: boolean; option?: StatusOption; message?: string} => {
+    const trimmed = payload.label.trim();
+    if (!trimmed) {
+      return {ok: false, message: 'عنوان گزینه جدید نمی‌تواند خالی باشد.'};
+    }
 
-    setDb((prev) => {
+    const currentList =
+      kind === 'institution'
+        ? db.institutionOptions
+        : kind === 'researcher'
+          ? db.researcherOptions
+          : db.financeOptions;
+
+    const existingSameLabel = currentList.find((o) => o.label.trim() === trimmed);
+    if (existingSameLabel) {
+      if (targetRecordId && (kind === 'institution' || kind === 'researcher')) {
+        handleChangeStatus(targetRecordId, kind, existingSameLabel.id);
+        return {ok: true, option: existingSameLabel};
+      }
+      return {ok: false, message: `گزینه «${trimmed}» از قبل وجود دارد.`};
+    }
+
+    const existingIds = new Set(currentList.map((o) => o.id));
+    let newId = generateId(kind.slice(0, 4));
+    while (existingIds.has(newId)) {
+      newId = generateId(kind.slice(0, 4));
+    }
+
+    const newOption: StatusOption = {
+      id: newId,
+      label: trimmed,
+      bgColor: payload.bgColor || '#E2E8F0',
+      textColor: payload.textColor || '#1E293B',
+    };
+
+    const now = new Date().toISOString();
+
+    commitDbUpdate((prev) => {
+      const baseOptions =
+        kind === 'institution'
+          ? prev.institutionOptions
+          : kind === 'researcher'
+            ? prev.researcherOptions
+            : prev.financeOptions;
+
+      // Guard against concurrent duplicate inside updater
+      if (baseOptions.some((o) => o.label.trim() === trimmed)) {
+        return prev;
+      }
+
+      const nextOptions = [...baseOptions, newOption];
+
+      const nextRecords = targetRecordId
+        ? prev.records.map((rec) => {
+            if (rec.id !== targetRecordId) return rec;
+            if (kind === 'institution') {
+              const prevLabel =
+                getOptionById(prev.institutionOptions, rec.institutionStatusId)?.label ?? 'نامشخص';
+              return {
+                ...rec,
+                institutionStatusId: newOption.id,
+                institutionStatusChangedAt: now,
+                history: [
+                  ...rec.history,
+                  {
+                    id: generateId('h'),
+                    timestamp: now,
+                    fieldLabel: 'وضعیت مؤسسه',
+                    previousValue: prevLabel,
+                    newValue: newOption.label,
+                  },
+                ],
+              };
+            }
+            if (kind === 'researcher') {
+              const prevLabel =
+                getOptionById(prev.researcherOptions, rec.researcherStatusId)?.label ?? 'نامشخص';
+              return {
+                ...rec,
+                researcherStatusId: newOption.id,
+                researcherStatusChangedAt: now,
+                history: [
+                  ...rec.history,
+                  {
+                    id: generateId('h'),
+                    timestamp: now,
+                    fieldLabel: 'وضعیت پژوهشگر',
+                    previousValue: prevLabel,
+                    newValue: newOption.label,
+                  },
+                ],
+              };
+            }
+            const prevLabel =
+              getOptionById(prev.financeOptions, rec.financialStatusId)?.label ?? 'نامشخص';
+            return {
+              ...rec,
+              financialStatusId: newOption.id,
+              history: [
+                ...rec.history,
+                {
+                  id: generateId('h'),
+                  timestamp: now,
+                  fieldLabel: 'وضعیت مالی',
+                  previousValue: prevLabel,
+                  newValue: newOption.label,
+                },
+              ],
+            };
+          })
+        : prev.records;
+
+      return {
+        ...prev,
+        records: nextRecords,
+        ...(kind === 'institution' ? {institutionOptions: nextOptions} : {}),
+        ...(kind === 'researcher' ? {researcherOptions: nextOptions} : {}),
+        ...(kind === 'finance' ? {financeOptions: nextOptions} : {}),
+      };
+    });
+
+    showToast(`گزینه «${trimmed}» اضافه و در سامانه ذخیره شد.`);
+    return {ok: true, option: newOption};
+  };
+
+  const handleSaveStatusOptions = (
+    kind: StatusKind,
+    updated: StatusOption[],
+    opts?: {silent?: boolean},
+  ) => {
+    const seenIds = new Set<string>();
+    const sanitized: StatusOption[] = [];
+    for (const item of updated) {
+      const label = item.label.trim();
+      if (!label) continue;
+      let id = item.id?.trim() || generateId(kind.slice(0, 4));
+      while (seenIds.has(id)) {
+        id = generateId(kind.slice(0, 4));
+      }
+      seenIds.add(id);
+      sanitized.push({
+        id,
+        label,
+        bgColor: item.bgColor || '#E2E8F0',
+        textColor: item.textColor || '#1E293B',
+      });
+    }
+
+    if (sanitized.length === 0) return;
+
+    const fallbackId = sanitized[0].id;
+    const validIds = new Set(sanitized.map((o) => o.id));
+
+    commitDbUpdate((prev) => {
       const updatedRecords = prev.records.map((rec) => {
         if (kind === 'institution' && !validIds.has(rec.institutionStatusId)) {
           return {...rec, institutionStatusId: fallbackId};
@@ -525,13 +689,15 @@ export default function App() {
       return {
         ...prev,
         records: updatedRecords,
-        ...(kind === 'institution' ? {institutionOptions: updated} : {}),
-        ...(kind === 'researcher' ? {researcherOptions: updated} : {}),
-        ...(kind === 'finance' ? {financeOptions: updated} : {}),
+        ...(kind === 'institution' ? {institutionOptions: sanitized} : {}),
+        ...(kind === 'researcher' ? {researcherOptions: sanitized} : {}),
+        ...(kind === 'finance' ? {financeOptions: sanitized} : {}),
       };
     });
 
-    showToast('گزینه‌ها و رنگ‌بندی با موفقیت در کل جدول به‌روزرسانی شد.');
+    if (!opts?.silent) {
+      showToast('گزینه‌ها و رنگ‌بندی با موفقیت در کل جدول ذخیره و به‌روزرسانی شد.');
+    }
   };
 
   // Column Management
@@ -678,7 +844,12 @@ export default function App() {
           onUpdateCustomField={handleUpdateCustomField}
           onChangeStatus={handleChangeStatus}
           onUpdateAssignees={handleUpdateAssignees}
-          onOpenOptionsManager={(kind) => setOptionsModalKind(kind)}
+          onQuickCreateStatusOption={(recordId, kind, payload) =>
+            handleAddStatusOption(kind, payload, recordId)
+          }
+          onOpenOptionsManager={(kind, recordId) =>
+            setOptionsModalContext({kind, recordId})
+          }
           onOpenHistory={(id) => setHistoryRecordId(id)}
           onOpenFinance={(id) => setFinanceRecordId(id)}
           onDeleteRecord={(id) => setDeleteConfirmId(id)}
@@ -709,18 +880,33 @@ export default function App() {
         />
       )}
 
-      {optionsModalKind && (
+      {optionsModalContext && (
         <StatusOptionsModal
-          kind={optionsModalKind}
+          key={`${optionsModalContext.kind}_${optionsModalContext.recordId ?? 'global'}`}
+          kind={optionsModalContext.kind}
           options={
-            optionsModalKind === 'institution'
+            optionsModalContext.kind === 'institution'
               ? db.institutionOptions
-              : optionsModalKind === 'researcher'
+              : optionsModalContext.kind === 'researcher'
                 ? db.researcherOptions
                 : db.financeOptions
           }
-          onClose={() => setOptionsModalKind(null)}
-          onSaveOptions={(updated) => handleSaveStatusOptions(optionsModalKind, updated)}
+          targetRecordName={
+            optionsModalContext.recordId
+              ? db.records.find((r) => r.id === optionsModalContext.recordId)?.fullName
+              : undefined
+          }
+          onClose={() => setOptionsModalContext(null)}
+          onSaveOptions={(updated, opts) =>
+            handleSaveStatusOptions(optionsModalContext.kind, updated, opts)
+          }
+          onAddOption={(payload, applyToTarget) =>
+            handleAddStatusOption(
+              optionsModalContext.kind,
+              payload,
+              applyToTarget ? optionsModalContext.recordId : undefined,
+            )
+          }
         />
       )}
 
@@ -740,7 +926,9 @@ export default function App() {
           onChangeFinancialStatus={handleChangeFinancialStatus}
           onAddPayment={handleAddPayment}
           onDeletePayment={handleDeletePayment}
-          onOpenFinanceOptions={() => setOptionsModalKind('finance')}
+          onOpenFinanceOptions={() =>
+            setOptionsModalContext({kind: 'finance', recordId: financeRecord.id})
+          }
         />
       )}
 
