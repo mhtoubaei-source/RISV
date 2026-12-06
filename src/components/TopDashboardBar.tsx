@@ -2,6 +2,7 @@ import React, {useRef} from 'react';
 import {
   AlertCircle,
   Columns3,
+  Eraser,
   FileSpreadsheet,
   FileUp,
   Search,
@@ -29,6 +30,7 @@ interface TopDashboardBarProps {
   onExportExcel: () => void;
   onImportExcel: (file: File) => void;
   onOpenColumnManager: () => void;
+  onRequestClearTables: () => void;
 }
 
 export const TopDashboardBar: React.FC<TopDashboardBarProps> = ({
@@ -41,6 +43,7 @@ export const TopDashboardBar: React.FC<TopDashboardBarProps> = ({
   onExportExcel,
   onImportExcel,
   onOpenColumnManager,
+  onRequestClearTables,
 }) => {
   const excelInputRef = useRef<HTMLInputElement>(null);
 
@@ -239,6 +242,16 @@ export const TopDashboardBar: React.FC<TopDashboardBarProps> = ({
           >
             <Columns3 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
             <span>مدیریت ستون‌ها</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onRequestClearTables}
+            title="پاک کردن کل جدول‌ها و شروع ورود اطلاعات از نو"
+            className="flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2 text-xs font-medium text-rose-700 transition hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-950/70 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Eraser className="h-3.5 w-3.5" />
+            <span>پاکسازی جدول</span>
           </button>
         </div>
       </div>

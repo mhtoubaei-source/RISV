@@ -8,10 +8,13 @@ import {
 import {generateId} from './dateAndFormat';
 import {getOptionById, getTotalPaid} from './storageAndFilters';
 
-export function exportResearchToExcel(db: AppDatabase): void {
+export function exportResearchToExcel(
+  db: AppDatabase,
+  recordsToExport: ResearchRecord[] = db.records,
+): void {
   const orderedCols = db.columns.filter((c) => c.visible);
 
-  const rows = db.records.map((rec) => {
+  const rows = recordsToExport.map((rec) => {
     const rowObj: Record<string, string | number> = {};
     for (const col of orderedCols) {
       if (col.key === 'fullName') {

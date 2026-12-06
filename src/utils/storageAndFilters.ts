@@ -12,7 +12,9 @@ import {
   AppSettings,
   QuickFilterType,
   ResearchRecord,
+  SortConfig,
   StatusOption,
+  TableColumn,
 } from '../types/research';
 import {calculateDwellDays} from './dateAndFormat';
 
@@ -201,6 +203,167 @@ export function filterRecords(
         return true;
     }
   });
+}
+
+const PERSIAN_COLLATOR = new Intl.Collator('fa', {
+  numeric: true,
+  sensitivity: 'base',
+});
+
+function normalizePersianText(val: string): string {
+  return val
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .trim();
+}
+
+function toAsciiDigits(val: string): string {
+  return val
+    .replace(/[۰-۹]/g, (ch) => String(ch.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, (ch) => String(ch.charCodeAt(0) - 0x0660));
+}
+
+function tryParseNumber(val: string): number | null {
+  const cleaned = toAsciiDigits(val)
+    .replace(/[,،\s]/g, '')
+    .replace(/(تومان|ریال)/g, '')
+    .trim();
+  if (!cleaned) return null;
+  if (!/^-?\d+(\.\d+)?$/.test(cleaned)) return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+
+function tryNormalizeDateKey(val: string): string | null {
+  const ascii = toAsciiDigits(val).trim();
+  const match = ascii.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
+  if (!match) return null;
+  const [, y, m, d] = match;
+  return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+}
+
+function detectCustomColumnType(
+  records: ResearchRecord[],
+  columnKey: string,
+): 'number' | 'date' | 'text' {
+  const nonEmpty = records
+    .map((r) => (r.customFields[columnKey] ?? '').trim())
+    .filter(Boolean);
+  if (nonEmpty.length === 0) return 'text';
+  if (nonEmpty.every((v) => tryParseNumber(v) !== null)) return 'number';
+  if (nonEmpty.every((v) => tryNormalizeDateKey(v) !== null)) return 'date';
+  return 'text';
+}
+
+export function sortRecords(
+  records: ResearchRecord[],
+  sortConfig: SortConfig | null,
+  columns: TableColumn[],
+  institutionOptions: StatusOption[],
+  researcherOptions: StatusOption[],
+  financeOptions: StatusOption[],
+): ResearchRecord[] {
+  if (!sortConfig) return records;
+
+  const {columnKey, direction, statusSortBy = 'stage'} = sortConfig;
+  const mult = direction === 'asc' ? 1 : -1;
+  const col = columns.find((c) => c.key === columnKey);
+  const customType = col?.isCustom ? detectCustomColumnType(records, columnKey) : 'text';
+
+  const copy = [...records];
+  copy.sort((a, b) => {
+    // Text columns: fullName, title, notes
+    if (columnKey === 'fullName' || columnKey === 'title' || columnKey === 'notes') {
+      const aVal = normalizePersianText(a[columnKey] ?? '');
+      const bVal = normalizePersianText(b[columnKey] ?? '');
+      if (!aVal && !bVal) return 0;
+      if (!aVal) return 1; // Keep empty cells at bottom
+      if (!bVal) return -1;
+      return PERSIAN_COLLATOR.compare(aVal, bVal) * mult;
+    }
+
+    // Phone column
+    if (columnKey === 'phone') {
+      const aDigits = toAsciiDigits(a.phone ?? '').replace(/\D/g, '');
+      const bDigits = toAsciiDigits(b.phone ?? '').replace(/\D/g, '');
+      if (!aDigits && !bDigits) return 0;
+      if (!aDigits) return 1;
+      if (!bDigits) return -1;
+      return PERSIAN_COLLATOR.compare(aDigits, bDigits) * mult;
+    }
+
+    // Status columns: institutionStatus, researcherStatus
+    if (columnKey === 'institutionStatus' || columnKey === 'researcherStatus') {
+      const isInst = columnKey === 'institutionStatus';
+      const options = isInst ? institutionOptions : researcherOptions;
+      const aId = isInst ? a.institutionStatusId : a.researcherStatusId;
+      const bId = isInst ? b.institutionStatusId : b.researcherStatusId;
+      const aChangedAt = isInst ? a.institutionStatusChangedAt : a.researcherStatusChangedAt;
+      const bChangedAt = isInst ? b.institutionStatusChangedAt : b.researcherStatusChangedAt;
+
+      if (statusSortBy === 'dwell') {
+        const aDays = calculateDwellDays(aChangedAt);
+        const bDays = calculateDwellDays(bChangedAt);
+        if (aDays !== bDays) return (aDays - bDays) * mult;
+      }
+
+      const aIdx = options.findIndex((o) => o.id === aId);
+      const bIdx = options.findIndex((o) => o.id === bId);
+      const normA = aIdx === -1 ? Number.MAX_SAFE_INTEGER : aIdx;
+      const normB = bIdx === -1 ? Number.MAX_SAFE_INTEGER : bIdx;
+      if (normA !== normB) return (normA - normB) * mult;
+
+      // Secondary tie-breaker: dwell days
+      const aDays = calculateDwellDays(aChangedAt);
+      const bDays = calculateDwellDays(bChangedAt);
+      if (aDays !== bDays) return (aDays - bDays) * mult;
+
+      const aLabel = options[aIdx]?.label ?? '';
+      const bLabel = options[bIdx]?.label ?? '';
+      return PERSIAN_COLLATOR.compare(normalizePersianText(aLabel), normalizePersianText(bLabel)) * mult;
+    }
+
+    // Finance column
+    if (columnKey === 'finance') {
+      const aPaid = getTotalPaid(a);
+      const bPaid = getTotalPaid(b);
+      if (aPaid !== bPaid) return (aPaid - bPaid) * mult;
+
+      const aFinIdx = financeOptions.findIndex((o) => o.id === a.financialStatusId);
+      const bFinIdx = financeOptions.findIndex((o) => o.id === b.financialStatusId);
+      const normA = aFinIdx === -1 ? Number.MAX_SAFE_INTEGER : aFinIdx;
+      const normB = bFinIdx === -1 ? Number.MAX_SAFE_INTEGER : bFinIdx;
+      return (normA - normB) * mult;
+    }
+
+    // Custom dynamically added columns (auto-detect number, date, text)
+    const aRaw = (a.customFields[columnKey] ?? '').trim();
+    const bRaw = (b.customFields[columnKey] ?? '').trim();
+    if (!aRaw && !bRaw) return 0;
+    if (!aRaw) return 1;
+    if (!bRaw) return -1;
+
+    if (customType === 'number') {
+      const aNum = tryParseNumber(aRaw) ?? 0;
+      const bNum = tryParseNumber(bRaw) ?? 0;
+      return (aNum - bNum) * mult;
+    }
+
+    if (customType === 'date') {
+      const aDate = tryNormalizeDateKey(aRaw) ?? aRaw;
+      const bDate = tryNormalizeDateKey(bRaw) ?? bRaw;
+      return aDate.localeCompare(bDate) * mult;
+    }
+
+    return (
+      PERSIAN_COLLATOR.compare(
+        normalizePersianText(aRaw),
+        normalizePersianText(bRaw),
+      ) * mult
+    );
+  });
+
+  return copy;
 }
 
 export function exportFullBackupJSON(db: AppDatabase): void {

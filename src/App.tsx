@@ -24,6 +24,7 @@ import {
   PaymentTransaction,
   QuickFilterType,
   ResearchRecord,
+  SortConfig,
   StatusKind,
   StatusOption,
   TableColumn,
@@ -47,6 +48,7 @@ import {
   loadDatabase,
   normalizeSettings,
   saveDatabase,
+  sortRecords,
   validateBackupJSON,
 } from './utils/storageAndFilters';
 
@@ -60,6 +62,7 @@ export default function App() {
   const [db, setDb] = useState<AppDatabase>(() => loadDatabase());
   const [activeFilter, setActiveFilter] = useState<QuickFilterType>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortConfig, setSortConfig] = useState<SortConfig | null>(null);
 
   // Modal states
   const [showNewModal, setShowNewModal] = useState(false);
@@ -67,6 +70,7 @@ export default function App() {
   const [showNucleusModal, setShowNucleusModal] = useState(false);
   const [showTimelineModal, setShowTimelineModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [optionsModalKind, setOptionsModalKind] = useState<StatusKind | null>(null);
   const [historyRecordId, setHistoryRecordId] = useState<string | null>(null);
   const [financeRecordId, setFinanceRecordId] = useState<string | null>(null);
@@ -169,6 +173,48 @@ export default function App() {
     ],
   );
 
+  const sortedRecords = useMemo(
+    () =>
+      sortRecords(
+        filteredRecords,
+        sortConfig,
+        db.columns,
+        db.institutionOptions,
+        db.researcherOptions,
+        db.financeOptions,
+      ),
+    [
+      filteredRecords,
+      sortConfig,
+      db.columns,
+      db.institutionOptions,
+      db.researcherOptions,
+      db.financeOptions,
+    ],
+  );
+
+  const handleToggleSort = (columnKey: string) => {
+    setSortConfig((prev) => {
+      if (!prev || prev.columnKey !== columnKey) {
+        return {columnKey, direction: 'asc', statusSortBy: 'stage'};
+      }
+      if (prev.direction === 'asc') {
+        return {...prev, direction: 'desc'};
+      }
+      return null;
+    });
+  };
+
+  const handleToggleStatusSortBy = () => {
+    setSortConfig((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        statusSortBy: prev.statusSortBy === 'dwell' ? 'stage' : 'dwell',
+      };
+    });
+  };
+
   const historyRecord = useMemo(
     () => db.records.find((r) => r.id === historyRecordId) ?? null,
     [db.records, historyRecordId],
@@ -196,6 +242,23 @@ export default function App() {
     setSearchQuery('');
     setShowSettingsModal(false);
     showToast('سامانه به داده‌ها و تنظیمات اولیه بازنشانی شد.', 'info');
+  };
+
+  const handleClearAllTables = () => {
+    setDb((prev) => ({
+      ...prev,
+      records: [],
+      nuclei: prev.nuclei.map((n) => ({
+        ...n,
+        members: [],
+        reports: [],
+      })),
+    }));
+    setActiveFilter('all');
+    setSearchQuery('');
+    setShowClearConfirm(false);
+    setShowSettingsModal(false);
+    showToast('تمام جدول‌ها پاکسازی شد و آماده ورود اطلاعات جدید است.', 'info');
   };
 
   // Handlers for Research Records
@@ -477,6 +540,12 @@ export default function App() {
       ...prev,
       columns: updatedColumns,
     }));
+    if (sortConfig) {
+      const stillVisible = updatedColumns.some(
+        (c) => c.key === sortConfig.columnKey && c.visible,
+      );
+      if (!stillVisible) setSortConfig(null);
+    }
     showToast('چیدمان ستون‌های جدول ذخیره شد.');
   };
 
@@ -510,7 +579,7 @@ export default function App() {
 
   // Excel & JSON Import/Export
   const handleExportExcel = () => {
-    exportResearchToExcel(db);
+    exportResearchToExcel(db, sortedRecords);
     showToast('فایل اکسل با ساختار ستون‌های جدول آماده و دانلود شد.');
   };
 
@@ -589,16 +658,22 @@ export default function App() {
           onExportExcel={handleExportExcel}
           onImportExcel={handleImportExcel}
           onOpenColumnManager={() => setShowColumnManager(true)}
+          onRequestClearTables={() => setShowClearConfirm(true)}
         />
 
         <ResearchTable
-          records={filteredRecords}
+          records={sortedRecords}
+          totalRecordsCount={db.records.length}
           columns={db.columns}
           institutionOptions={db.institutionOptions}
           researcherOptions={db.researcherOptions}
           financeOptions={db.financeOptions}
           delayThresholdDays={settings.delayThresholdDays}
           tableDensity={settings.tableDensity}
+          sortConfig={sortConfig}
+          onToggleSort={handleToggleSort}
+          onClearSort={() => setSortConfig(null)}
+          onToggleStatusSortBy={handleToggleStatusSortBy}
           onUpdateField={handleUpdateField}
           onUpdateCustomField={handleUpdateCustomField}
           onChangeStatus={handleChangeStatus}
@@ -607,7 +682,11 @@ export default function App() {
           onOpenHistory={(id) => setHistoryRecordId(id)}
           onOpenFinance={(id) => setFinanceRecordId(id)}
           onDeleteRecord={(id) => setDeleteConfirmId(id)}
-          onAddNewRecord={() => setShowNewModal(true)}
+          onAddQuickRecord={handleAddRecord}
+          onResetFilters={() => {
+            setActiveFilter('all');
+            setSearchQuery('');
+          }}
         />
       </main>
 
@@ -691,8 +770,39 @@ export default function App() {
           settings={settings}
           onUpdateSettings={handleUpdateSettings}
           onResetSampleData={handleResetSampleData}
+          onClearAllTables={handleClearAllTables}
           onClose={() => setShowSettingsModal(false)}
         />
+      )}
+
+      {/* Clear All Tables Confirmation Modal */}
+      {showClearConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              پاکسازی کامل جدول‌ها و شروع از صفر
+            </h3>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              با تایید این گزینه، تمام ردیف‌های فعلی جدول پژوهش، لیست اعضای هسته و گزارش‌های نمونه پاک می‌شوند تا بتوانید اطلاعات واقعی خود را از ابتدا وارد کنید (ستون‌ها، گزینه‌های وضعیت و تنظیمات ظاهری حفظ می‌شوند).
+            </p>
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowClearConfirm(false)}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
+              >
+                انصراف
+              </button>
+              <button
+                type="button"
+                onClick={handleClearAllTables}
+                className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer"
+              >
+                پاکسازی کامل و شروع از نو
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Delete Confirmation Modal */}

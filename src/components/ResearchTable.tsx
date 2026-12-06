@@ -1,32 +1,48 @@
-import React, {useState} from 'react';
+import React, {useRef, useState} from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Check,
   Copy,
   History,
+  LayoutGrid,
   Pencil,
   Plus,
+  TableProperties,
   Trash2,
   Wallet,
 } from 'lucide-react';
 import {
   ResearchRecord,
+  SortConfig,
   StatusKind,
   StatusOption,
   TableColumn,
   TableDensity,
 } from '../types/research';
-import {formatCurrencyToman, toPersianDigits} from '../utils/dateAndFormat';
+import {
+  calculateDwellDays,
+  formatCurrencyToman,
+  generateId,
+  toPersianDigits,
+} from '../utils/dateAndFormat';
 import {getOptionById, getTotalPaid, isDelayedRecord} from '../utils/storageAndFilters';
 import {AdvancedStatusCell} from './AdvancedStatusCell';
 
 interface ResearchTableProps {
   records: ResearchRecord[];
+  totalRecordsCount: number;
   columns: TableColumn[];
   institutionOptions: StatusOption[];
   researcherOptions: StatusOption[];
   financeOptions: StatusOption[];
   delayThresholdDays?: number;
   tableDensity?: TableDensity;
+  sortConfig: SortConfig | null;
+  onToggleSort: (columnKey: string) => void;
+  onClearSort: () => void;
+  onToggleStatusSortBy: () => void;
   onUpdateField: (recordId: string, field: 'fullName' | 'phone' | 'title' | 'notes', value: string) => void;
   onUpdateCustomField: (recordId: string, columnKey: string, value: string) => void;
   onChangeStatus: (recordId: string, kind: 'institution' | 'researcher', newStatusId: string) => void;
@@ -35,7 +51,8 @@ interface ResearchTableProps {
   onOpenHistory: (recordId: string) => void;
   onOpenFinance: (recordId: string) => void;
   onDeleteRecord: (recordId: string) => void;
-  onAddNewRecord: () => void;
+  onAddQuickRecord: (record: ResearchRecord) => void;
+  onResetFilters: () => void;
 }
 
 interface InlineTextCellProps {
@@ -121,12 +138,17 @@ const InlineTextCell: React.FC<InlineTextCellProps> = ({
 
 export const ResearchTable: React.FC<ResearchTableProps> = ({
   records,
+  totalRecordsCount,
   columns,
   institutionOptions,
   researcherOptions,
   financeOptions,
   delayThresholdDays = 10,
   tableDensity = 'comfortable',
+  sortConfig,
+  onToggleSort,
+  onClearSort,
+  onToggleStatusSortBy,
   onUpdateField,
   onUpdateCustomField,
   onChangeStatus,
@@ -135,14 +157,31 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
   onOpenHistory,
   onOpenFinance,
   onDeleteRecord,
-  onAddNewRecord,
+  onAddQuickRecord,
+  onResetFilters,
 }) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingNameId, setEditingNameId] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
+  const [mobileViewMode, setMobileViewMode] = useState<'overview' | 'detailed'>('detailed');
+
+  // Bottom Quick-Add Row State
+  const [quickName, setQuickName] = useState('');
+  const [quickPhone, setQuickPhone] = useState('');
+  const [quickTitle, setQuickTitle] = useState('');
+  const [quickInstId, setQuickInstId] = useState('');
+  const [quickResId, setQuickResId] = useState('');
+  const [quickFinId, setQuickFinId] = useState('');
+  const [quickNotes, setQuickNotes] = useState('');
+  const [quickCustom, setQuickCustom] = useState<Record<string, string>>({});
+  const quickNameInputRef = useRef<HTMLInputElement>(null);
 
   const visibleColumns = columns.filter((col) => col.visible);
   const cellPy = tableDensity === 'compact' ? 'py-2' : 'py-3.5';
+
+  const effectiveInstId = quickInstId || institutionOptions[0]?.id || 'inst_awaiting_paper';
+  const effectiveResId = quickResId || researcherOptions[0]?.id || 'res_delivered';
+  const effectiveFinId = quickFinId || financeOptions[0]?.id || 'fin_unpaid';
 
   const handleCopyPhone = (recordId: string, phone: string) => {
     if (!phone) return;
@@ -151,50 +190,233 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
     setTimeout(() => setCopiedId((prev) => (prev === recordId ? null : prev)), 1500);
   };
 
-  if (records.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center dark:border-slate-700 dark:bg-slate-900">
-        <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-          هیچ پژوهشی مطابق فیلتر یا جستجوی فعلی یافت نشد
-        </p>
-        <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-          می‌توانید فیلترها را به «همه موارد» برگردانید یا یک پرونده پژوهش جدید ثبت کنید.
-        </p>
-        <button
-          type="button"
-          onClick={onAddNewRecord}
-          className="mt-4 flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          <span>ثبت پژوهش جدید</span>
-        </button>
-      </div>
-    );
-  }
+  const handleCommitQuickRow = () => {
+    if (!quickName.trim() && !quickTitle.trim()) {
+      quickNameInputRef.current?.focus();
+      return;
+    }
+    const now = new Date().toISOString();
+    const instLabel = getOptionById(institutionOptions, effectiveInstId)?.label ?? '';
+
+    const newRecord: ResearchRecord = {
+      id: generateId('rec'),
+      fullName: quickName.trim() || 'پژوهشگر جدید',
+      phone: quickPhone.trim(),
+      title: quickTitle.trim() || 'بدون عنوان',
+      institutionStatusId: effectiveInstId,
+      institutionAssignees: [],
+      institutionStatusChangedAt: now,
+      researcherStatusId: effectiveResId,
+      researcherAssignees: [],
+      researcherStatusChangedAt: now,
+      financialStatusId: effectiveFinId,
+      payments: [],
+      notes: quickNotes.trim(),
+      customFields: {...quickCustom},
+      createdAt: now,
+      history: [
+        {
+          id: generateId('h'),
+          timestamp: now,
+          fieldLabel: 'ثبت سریع از پایین جدول',
+          previousValue: '—',
+          newValue: instLabel,
+        },
+      ],
+    };
+
+    onAddQuickRecord(newRecord);
+    setQuickName('');
+    setQuickPhone('');
+    setQuickTitle('');
+    setQuickNotes('');
+    setQuickCustom({});
+    setTimeout(() => quickNameInputRef.current?.focus(), 20);
+  };
+
+  const handleQuickKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleCommitQuickRow();
+    }
+  };
+
+  const isFilteredEmpty = records.length === 0 && totalRecordsCount > 0;
 
   return (
-    <div className="space-y-4">
-      {/* Desktop Data Grid */}
+    <div className="space-y-3">
+      {/* Mobile View Mode Switcher (Overview Table vs Detailed Cards) */}
+      <div className="flex items-center justify-between gap-2 md:hidden">
+        <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
+          <button
+            type="button"
+            onClick={() => setMobileViewMode('overview')}
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+              mobileViewMode === 'overview'
+                ? 'bg-accent text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <TableProperties className="h-3.5 w-3.5" />
+            <span>نمای کلی (جدول)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileViewMode('detailed')}
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+              mobileViewMode === 'detailed'
+                ? 'bg-accent text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <LayoutGrid className="h-3.5 w-3.5" />
+            <span>نمای جزئی (کارت)</span>
+          </button>
+        </div>
+
+        <span className="text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
+          {toPersianDigits(records.length)} مورد
+        </span>
+      </div>
+
+      {/* Mobile Sort Bar (helpful in Detailed Card mode and quick overview) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 md:hidden">
+        <div className="flex flex-1 items-center gap-1.5">
+          <select
+            value={sortConfig?.columnKey ?? ''}
+            onChange={(e) => {
+              const key = e.target.value;
+              if (!key) {
+                onClearSort();
+              } else {
+                onToggleSort(key);
+              }
+            }}
+            className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <option value="">مرتب‌سازی: ترتیب پیش‌فرض</option>
+            {visibleColumns.map((col) => (
+              <option key={col.id} value={col.key}>
+                مرتب‌سازی بر اساس {col.label}
+              </option>
+            ))}
+          </select>
+
+          {sortConfig && (
+            <button
+              type="button"
+              onClick={() => onToggleSort(sortConfig.columnKey)}
+              className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+              title="تغییر جهت یا بازگشت به حالت اولیه"
+            >
+              {sortConfig.direction === 'asc' ? (
+                <>
+                  <ArrowUp className="h-3.5 w-3.5 text-accent dark:text-indigo-400" />
+                  <span>صعودی</span>
+                </>
+              ) : (
+                <>
+                  <ArrowDown className="h-3.5 w-3.5 text-accent dark:text-indigo-400" />
+                  <span>نزولی</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Filter-empty Notice */}
+      {isFilteredEmpty && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+          <span>موردی مطابق فیلتر یا جستجوی فعلی یافت نشد.</span>
+          <button
+            type="button"
+            onClick={onResetFilters}
+            className="rounded-lg bg-amber-900 px-3 py-1 text-xs font-semibold text-white hover:bg-amber-800 cursor-pointer"
+          >
+            نمایش همه موارد
+          </button>
+        </div>
+      )}
+
+      {/* Desktop Data Grid (always renders with bottom Quick-Add Row even when table is empty) */}
       <div className="hidden md:block overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-right">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                 <th className="w-10 px-3 py-3.5 text-center">#</th>
-                {visibleColumns.map((col) => (
-                  <th
-                    key={col.id}
-                    className={`px-3.5 py-3.5 whitespace-nowrap ${
-                      col.key === 'title' ? 'min-w-[220px]' : ''
-                    } ${col.key === 'notes' ? 'min-w-[180px]' : ''}`}
-                  >
-                    {col.label}
-                  </th>
-                ))}
-                <th className="w-14 px-3 py-3.5 text-center">حذف</th>
+                {visibleColumns.map((col) => {
+                  const isSorted = sortConfig?.columnKey === col.key;
+                  const isStatusCol =
+                    col.key === 'institutionStatus' || col.key === 'researcherStatus';
+
+                  return (
+                    <th
+                      key={col.id}
+                      className={`px-3.5 py-3 whitespace-nowrap ${
+                        col.key === 'title' ? 'min-w-[220px]' : ''
+                      } ${col.key === 'notes' ? 'min-w-[180px]' : ''} ${
+                        isSorted ? 'bg-slate-100/80 text-slate-900 dark:bg-slate-800 dark:text-white' : ''
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onToggleSort(col.key)}
+                          title={
+                            isSorted
+                              ? sortConfig.direction === 'asc'
+                                ? 'مرتب‌سازی صعودی (کلیک برای نزولی)'
+                                : 'مرتب‌سازی نزولی (کلیک برای بازگشت به ترتیب اولیه)'
+                              : 'مرتب‌سازی ستون (صعودی / نزولی / پیش‌فرض)'
+                          }
+                          className="group/th flex flex-1 items-center gap-1.5 text-right transition hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                        >
+                          <span>{col.label}</span>
+                          {isSorted ? (
+                            sortConfig.direction === 'asc' ? (
+                              <ArrowUp className="h-3.5 w-3.5 shrink-0 text-accent dark:text-indigo-400" />
+                            ) : (
+                              <ArrowDown className="h-3.5 w-3.5 shrink-0 text-accent dark:text-indigo-400" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-slate-400 opacity-0 transition group-hover/th:opacity-75" />
+                          )}
+                        </button>
+
+                        {isSorted && isStatusCol && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleStatusSortBy();
+                            }}
+                            title="تغییر معیار مرتب‌سازی: ترتیب مراحل یا روزهای ماندگاری"
+                            className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+                          >
+                            {sortConfig.statusSortBy === 'dwell' ? 'روز تاخیر' : 'ترتیب مراحل'}
+                          </button>
+                        )}
+                      </div>
+                    </th>
+                  );
+                })}
+                <th className="w-16 px-3 py-3.5 text-center">عملیات</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {records.length === 0 && !isFilteredEmpty && (
+                <tr>
+                  <td
+                    colSpan={visibleColumns.length + 2}
+                    className="px-4 py-8 text-center text-xs text-slate-400 dark:text-slate-500"
+                  >
+                    جدول در حال حاضر خالی است. می‌توانید ردیف اول را مستقیم از ردیف پایین جدول اضافه کنید یا فایل اکسل وارد نمایید.
+                  </td>
+                </tr>
+              )}
+
               {records.map((rec, index) => {
                 const delayed = isDelayedRecord(rec, delayThresholdDays);
                 const finOpt = getOptionById(financeOptions, rec.financialStatusId) ?? financeOptions[0];
@@ -424,156 +646,535 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                 );
               })}
             </tbody>
+
+            {/* Bottom Inline Quick-Add Row Aligned Under Every Column */}
+            <tfoot>
+              <tr className="border-t-2 border-slate-200 bg-slate-50/90 dark:border-slate-700 dark:bg-slate-800/70">
+                <td className="px-3 py-3 text-center">
+                  <Plus className="mx-auto h-4 w-4 text-slate-400" />
+                </td>
+
+                {visibleColumns.map((col) => {
+                  if (col.key === 'fullName') {
+                    return (
+                      <td key={col.id} className="px-2.5 py-2.5">
+                        <input
+                          ref={quickNameInputRef}
+                          type="text"
+                          value={quickName}
+                          onChange={(e) => setQuickName(e.target.value)}
+                          onKeyDown={handleQuickKeyDown}
+                          placeholder="+ نام پژوهشگر جدید..."
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                      </td>
+                    );
+                  }
+
+                  if (col.key === 'phone') {
+                    return (
+                      <td key={col.id} className="px-2.5 py-2.5">
+                        <input
+                          type="text"
+                          value={quickPhone}
+                          onChange={(e) => setQuickPhone(e.target.value)}
+                          onKeyDown={handleQuickKeyDown}
+                          placeholder="0912..."
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                      </td>
+                    );
+                  }
+
+                  if (col.key === 'title') {
+                    return (
+                      <td key={col.id} className="px-2.5 py-2.5">
+                        <input
+                          type="text"
+                          value={quickTitle}
+                          onChange={(e) => setQuickTitle(e.target.value)}
+                          onKeyDown={handleQuickKeyDown}
+                          placeholder="عنوان پژوهش..."
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                      </td>
+                    );
+                  }
+
+                  if (col.key === 'institutionStatus') {
+                    return (
+                      <td key={col.id} className="px-2.5 py-2.5">
+                        <select
+                          value={effectiveInstId}
+                          onChange={(e) => setQuickInstId(e.target.value)}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        >
+                          {institutionOptions.map((o) => (
+                            <option key={o.id} value={o.id}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    );
+                  }
+
+                  if (col.key === 'researcherStatus') {
+                    return (
+                      <td key={col.id} className="px-2.5 py-2.5">
+                        <select
+                          value={effectiveResId}
+                          onChange={(e) => setQuickResId(e.target.value)}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        >
+                          {researcherOptions.map((o) => (
+                            <option key={o.id} value={o.id}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    );
+                  }
+
+                  if (col.key === 'finance') {
+                    return (
+                      <td key={col.id} className="px-2.5 py-2.5">
+                        <select
+                          value={effectiveFinId}
+                          onChange={(e) => setQuickFinId(e.target.value)}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        >
+                          {financeOptions.map((o) => (
+                            <option key={o.id} value={o.id}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    );
+                  }
+
+                  if (col.key === 'notes') {
+                    return (
+                      <td key={col.id} className="px-2.5 py-2.5">
+                        <input
+                          type="text"
+                          value={quickNotes}
+                          onChange={(e) => setQuickNotes(e.target.value)}
+                          onKeyDown={handleQuickKeyDown}
+                          placeholder="توضیحات..."
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                      </td>
+                    );
+                  }
+
+                  return (
+                    <td key={col.id} className="px-2.5 py-2.5">
+                      <input
+                        type="text"
+                        value={quickCustom[col.key] ?? ''}
+                        onChange={(e) =>
+                          setQuickCustom((prev) => ({...prev, [col.key]: e.target.value}))
+                        }
+                        onKeyDown={handleQuickKeyDown}
+                        placeholder={`${col.label}...`}
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      />
+                    </td>
+                  );
+                })}
+
+                <td className="px-2.5 py-2.5 text-center">
+                  <button
+                    type="button"
+                    onClick={handleCommitQuickRow}
+                    title="افزودن ردیف در پایین جدول (Enter)"
+                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>ثبت</span>
+                  </button>
+                </td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       </div>
 
-      {/* Mobile Responsive Cards (< md) */}
-      <div className="space-y-3 md:hidden">
-        {records.map((rec, index) => {
-          const finOpt = getOptionById(financeOptions, rec.financialStatusId) ?? financeOptions[0];
-          const totalPaid = getTotalPaid(rec);
-
-          return (
-            <div
-              key={rec.id}
-              className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 dark:border-slate-800 dark:bg-slate-900"
-            >
-              {/* Card Header: Name + Phone + History */}
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => onOpenHistory(rec.id)}
-                    className="flex items-center gap-1.5 text-sm font-bold text-slate-900 underline decoration-slate-300 underline-offset-4 dark:text-slate-100 dark:decoration-slate-600"
-                  >
-                    <span className="text-xs text-slate-400 tabular-nums">
-                      {toPersianDigits(index + 1)}.
-                    </span>
-                    <span>{rec.fullName}</span>
-                  </button>
-                  <div className="mt-1.5 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                    <span className="tabular-nums font-mono">{rec.phone || 'بدون شماره'}</span>
-                    {rec.phone && (
-                      <button
-                        type="button"
-                        onClick={() => handleCopyPhone(rec.id, rec.phone)}
-                        className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-0.5 text-[11px] text-slate-600 dark:border-slate-700 dark:text-slate-300"
+      {/* Mobile Overview Table Mode (< md && mobileViewMode === 'overview') */}
+      {mobileViewMode === 'overview' && (
+        <div className="md:hidden overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-right text-[11px]">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-300">
+                  {(
+                    [
+                      {key: 'fullName', label: 'نام پژوهشگر', sticky: true},
+                      {key: 'title', label: 'عنوان پژوهش', minW: 'min-w-[140px]'},
+                      {key: 'institutionStatus', label: 'وضعیت مؤسسه'},
+                      {key: 'researcherStatus', label: 'وضعیت پژوهشگر'},
+                      {key: 'finance', label: 'مالی'},
+                    ] as Array<{key: string; label: string; sticky?: boolean; minW?: string}>
+                  ).map((mCol) => {
+                    const active = sortConfig?.columnKey === mCol.key;
+                    return (
+                      <th
+                        key={mCol.key}
+                        className={`${
+                          mCol.sticky
+                            ? 'sticky right-0 z-10 bg-slate-50 dark:bg-slate-800 border-l border-slate-200 dark:border-slate-700'
+                            : ''
+                        } ${mCol.minW ?? ''} px-2.5 py-2.5 font-semibold whitespace-nowrap`}
                       >
-                        {copiedId === rec.id ? (
-                          <>
-                            <Check className="h-3 w-3 text-emerald-600" />
-                            <span>کپی شد</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3 w-3" />
-                            <span>کپی</span>
-                          </>
-                        )}
-                      </button>
-                    )}
+                        <button
+                          type="button"
+                          onClick={() => onToggleSort(mCol.key)}
+                          className="flex items-center gap-1 text-right cursor-pointer"
+                        >
+                          <span>{mCol.label}</span>
+                          {active &&
+                            (sortConfig.direction === 'asc' ? (
+                              <ArrowUp className="h-3 w-3 text-accent dark:text-indigo-400 shrink-0" />
+                            ) : (
+                              <ArrowDown className="h-3 w-3 text-accent dark:text-indigo-400 shrink-0" />
+                            ))}
+                        </button>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {records.length === 0 && !isFilteredEmpty && (
+                  <tr>
+                    <td colSpan={5} className="px-3 py-6 text-center text-xs text-slate-400">
+                      جدول خالی است — از فرم پایین جدول برای افزودن استفاده کنید.
+                    </td>
+                  </tr>
+                )}
+                {records.map((rec) => {
+                  const instOpt = getOptionById(institutionOptions, rec.institutionStatusId);
+                  const resOpt = getOptionById(researcherOptions, rec.researcherStatusId);
+                  const finOpt = getOptionById(financeOptions, rec.financialStatusId);
+                  const instDays = calculateDwellDays(rec.institutionStatusChangedAt);
+                  const resDays = calculateDwellDays(rec.researcherStatusChangedAt);
+                  const totalPaid = getTotalPaid(rec);
+
+                  return (
+                    <tr
+                      key={rec.id}
+                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                    >
+                      <td className="sticky right-0 z-10 bg-white px-2.5 py-2.5 font-semibold text-slate-900 dark:bg-slate-900 dark:text-slate-100 whitespace-nowrap border-l border-slate-100 dark:border-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => onOpenHistory(rec.id)}
+                          className="text-right underline decoration-slate-300 underline-offset-2"
+                        >
+                          {rec.fullName}
+                        </button>
+                      </td>
+                      <td className="px-2.5 py-2.5 text-slate-700 dark:text-slate-300 max-w-[170px] truncate">
+                        {rec.title}
+                      </td>
+                      <td className="px-2.5 py-2.5 whitespace-nowrap">
+                        <div className="flex items-center gap-1">
+                          <span
+                            className="inline-block rounded px-1.5 py-0.5 text-[10px] font-medium"
+                            style={{
+                              backgroundColor: instOpt?.bgColor ?? '#E2E8F0',
+                              color: instOpt?.textColor ?? '#1E293B',
+                            }}
+                          >
+                            {instOpt?.label}
+                          </span>
+                          <span
+                            className={`tabular-nums text-[10px] ${
+                              instDays > delayThresholdDays
+                                ? 'font-bold text-rose-600 dark:text-rose-400'
+                                : 'text-slate-400'
+                            }`}
+                          >
+                            {toPersianDigits(instDays)}ر
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-2.5 py-2.5 whitespace-nowrap">
+                        <div className="flex items-center gap-1">
+                          <span
+                            className="inline-block rounded px-1.5 py-0.5 text-[10px] font-medium"
+                            style={{
+                              backgroundColor: resOpt?.bgColor ?? '#E2E8F0',
+                              color: resOpt?.textColor ?? '#1E293B',
+                            }}
+                          >
+                            {resOpt?.label}
+                          </span>
+                          <span
+                            className={`tabular-nums text-[10px] ${
+                              resDays > delayThresholdDays
+                                ? 'font-bold text-rose-600 dark:text-rose-400'
+                                : 'text-slate-400'
+                            }`}
+                          >
+                            {toPersianDigits(resDays)}ر
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-2.5 py-2.5 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => onOpenFinance(rec.id)}
+                          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium"
+                          style={{
+                            backgroundColor: finOpt?.bgColor ?? '#F1F5F9',
+                            color: finOpt?.textColor ?? '#475569',
+                          }}
+                        >
+                          <span>{finOpt?.label}</span>
+                          {totalPaid > 0 && (
+                            <span className="tabular-nums opacity-80">
+                              ({toPersianDigits(Math.round(totalPaid / 1000))}هـ)
+                            </span>
+                          )}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="border-t border-slate-100 bg-slate-50/70 px-3 py-2 text-[10px] text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
+            برای ویرایش کامل وضعیت‌ها، درج نام استاد یا کپی شماره تماس، به «نمای جزئی» بروید.
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Detailed Cards Mode (< md && mobileViewMode === 'detailed') */}
+      {mobileViewMode === 'detailed' && (
+        <div className="space-y-3 md:hidden">
+          {records.length === 0 && !isFilteredEmpty && (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-8 text-center text-xs text-slate-400 dark:border-slate-700 dark:bg-slate-900">
+              جدول در حال حاضر خالی است. از فرم سریع زیر می‌توانید اولین مورد را ثبت کنید.
+            </div>
+          )}
+
+          {records.map((rec, index) => {
+            const finOpt = getOptionById(financeOptions, rec.financialStatusId) ?? financeOptions[0];
+            const totalPaid = getTotalPaid(rec);
+
+            return (
+              <div
+                key={rec.id}
+                className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 dark:border-slate-800 dark:bg-slate-900"
+              >
+                {/* Card Header: Name + Phone + History */}
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenHistory(rec.id)}
+                      className="flex items-center gap-1.5 text-sm font-bold text-slate-900 underline decoration-slate-300 underline-offset-4 dark:text-slate-100 dark:decoration-slate-600"
+                    >
+                      <span className="text-xs text-slate-400 tabular-nums">
+                        {toPersianDigits(index + 1)}.
+                      </span>
+                      <span>{rec.fullName}</span>
+                    </button>
+                    <div className="mt-1.5 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                      <span className="tabular-nums font-mono">{rec.phone || 'بدون شماره'}</span>
+                      {rec.phone && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopyPhone(rec.id, rec.phone)}
+                          className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-0.5 text-[11px] text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                        >
+                          {copiedId === rec.id ? (
+                            <>
+                              <Check className="h-3 w-3 text-emerald-600" />
+                              <span>کپی شد</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" />
+                              <span>کپی</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => onOpenHistory(rec.id)}
+                      className="rounded-lg border border-slate-200 p-2 text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                      title="سوابق پرونده"
+                    >
+                      <History className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteRecord(rec.id)}
+                      className="rounded-lg border border-slate-200 p-2 text-rose-500 dark:border-slate-700"
+                      title="حذف"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1">
+                {/* Research Title */}
+                <div className="rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/60">
+                  <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-0.5">
+                    عنوان پژوهش
+                  </span>
+                  <InlineTextCell
+                    value={rec.title}
+                    placeholder="عنوان پژوهش..."
+                    multiline
+                    onSave={(val) => onUpdateField(rec.id, 'title', val)}
+                  />
+                </div>
+
+                {/* Institution & Researcher Statuses */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      وضعیت مؤسسه
+                    </span>
+                    <AdvancedStatusCell
+                      currentOptionId={rec.institutionStatusId}
+                      options={institutionOptions}
+                      assignees={rec.institutionAssignees}
+                      changedAt={rec.institutionStatusChangedAt}
+                      delayThresholdDays={delayThresholdDays}
+                      onSelectStatus={(id) => onChangeStatus(rec.id, 'institution', id)}
+                      onUpdateAssignees={(names) =>
+                        onUpdateAssignees(rec.id, 'institution', names)
+                      }
+                      onOpenOptionsManager={() => onOpenOptionsManager('institution')}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      وضعیت پژوهشگر
+                    </span>
+                    <AdvancedStatusCell
+                      currentOptionId={rec.researcherStatusId}
+                      options={researcherOptions}
+                      assignees={rec.researcherAssignees}
+                      changedAt={rec.researcherStatusChangedAt}
+                      delayThresholdDays={delayThresholdDays}
+                      onSelectStatus={(id) => onChangeStatus(rec.id, 'researcher', id)}
+                      onUpdateAssignees={(names) =>
+                        onUpdateAssignees(rec.id, 'researcher', names)
+                      }
+                      onOpenOptionsManager={() => onOpenOptionsManager('researcher')}
+                    />
+                  </div>
+                </div>
+
+                {/* Finance & Notes */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                   <button
                     type="button"
-                    onClick={() => onOpenHistory(rec.id)}
-                    className="rounded-lg border border-slate-200 p-2 text-slate-600 dark:border-slate-700 dark:text-slate-300"
-                    title="سوابق پرونده"
+                    onClick={() => onOpenFinance(rec.id)}
+                    className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700"
                   >
-                    <History className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteRecord(rec.id)}
-                    className="rounded-lg border border-slate-200 p-2 text-rose-500 dark:border-slate-700"
-                    title="حذف"
-                  >
-                    <Trash2 className="h-4 w-4" />
+                    <span
+                      className="rounded px-2 py-0.5 font-medium"
+                      style={{
+                        backgroundColor: finOpt?.bgColor ?? '#F1F5F9',
+                        color: finOpt?.textColor ?? '#475569',
+                      }}
+                    >
+                      {finOpt?.label ?? 'بدون پرداخت'}
+                    </span>
+                    <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                      {formatCurrencyToman(totalPaid)}
+                    </span>
                   </button>
                 </div>
-              </div>
 
-              {/* Research Title */}
-              <div className="rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/60">
-                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-0.5">
-                  عنوان پژوهش
-                </span>
                 <InlineTextCell
-                  value={rec.title}
-                  placeholder="عنوان پژوهش..."
+                  value={rec.notes}
+                  placeholder="افزودن توضیحات..."
                   multiline
-                  onSave={(val) => onUpdateField(rec.id, 'title', val)}
+                  onSave={(val) => onUpdateField(rec.id, 'notes', val)}
                 />
               </div>
+            );
+          })}
+        </div>
+      )}
 
-              {/* Institution & Researcher Statuses */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">وضعیت مؤسسه</span>
-                  <AdvancedStatusCell
-                    currentOptionId={rec.institutionStatusId}
-                    options={institutionOptions}
-                    assignees={rec.institutionAssignees}
-                    changedAt={rec.institutionStatusChangedAt}
-                    delayThresholdDays={delayThresholdDays}
-                    onSelectStatus={(id) => onChangeStatus(rec.id, 'institution', id)}
-                    onUpdateAssignees={(names) =>
-                      onUpdateAssignees(rec.id, 'institution', names)
-                    }
-                    onOpenOptionsManager={() => onOpenOptionsManager('institution')}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">وضعیت پژوهشگر</span>
-                  <AdvancedStatusCell
-                    currentOptionId={rec.researcherStatusId}
-                    options={researcherOptions}
-                    assignees={rec.researcherAssignees}
-                    changedAt={rec.researcherStatusChangedAt}
-                    delayThresholdDays={delayThresholdDays}
-                    onSelectStatus={(id) => onChangeStatus(rec.id, 'researcher', id)}
-                    onUpdateAssignees={(names) =>
-                      onUpdateAssignees(rec.id, 'researcher', names)
-                    }
-                    onOpenOptionsManager={() => onOpenOptionsManager('researcher')}
-                  />
-                </div>
-              </div>
-
-              {/* Finance & Notes */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => onOpenFinance(rec.id)}
-                  className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700"
-                >
-                  <span
-                    className="rounded px-2 py-0.5 font-medium"
-                    style={{
-                      backgroundColor: finOpt?.bgColor ?? '#F1F5F9',
-                      color: finOpt?.textColor ?? '#475569',
-                    }}
-                  >
-                    {finOpt?.label ?? 'بدون پرداخت'}
-                  </span>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
-                    {formatCurrencyToman(totalPaid)}
-                  </span>
-                </button>
-              </div>
-
-              <InlineTextCell
-                value={rec.notes}
-                placeholder="افزودن توضیحات..."
-                multiline
-                onSave={(val) => onUpdateField(rec.id, 'notes', val)}
-              />
-            </div>
-          );
-        })}
+      {/* Mobile Bottom Quick-Add Bar (shown on < md in both overview and detailed modes) */}
+      <div className="md:hidden rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2.5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+          <Plus className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+          <span>افزودن سریع ردیف جدید در پایین لیست</span>
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <input
+            type="text"
+            value={quickName}
+            onChange={(e) => setQuickName(e.target.value)}
+            placeholder="نام و نام خانوادگی پژوهشگر..."
+            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          />
+          <input
+            type="text"
+            value={quickPhone}
+            onChange={(e) => setQuickPhone(e.target.value)}
+            placeholder="شماره تماس..."
+            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-mono tabular-nums text-slate-900 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          />
+        </div>
+        <input
+          type="text"
+          value={quickTitle}
+          onChange={(e) => setQuickTitle(e.target.value)}
+          placeholder="عنوان پژوهش..."
+          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+        />
+        <div className="grid grid-cols-2 gap-2">
+          <select
+            value={effectiveInstId}
+            onChange={(e) => setQuickInstId(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          >
+            {institutionOptions.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <select
+            value={effectiveResId}
+            onChange={(e) => setQuickResId(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          >
+            {researcherOptions.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <button
+          type="button"
+          onClick={handleCommitQuickRow}
+          className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-accent py-2.5 text-xs font-semibold text-white cursor-pointer"
+        >
+          <Plus className="h-4 w-4" />
+          <span>ثبت در پایین جدول</span>
+        </button>
       </div>
     </div>
   );

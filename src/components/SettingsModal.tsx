@@ -18,6 +18,7 @@ interface SettingsModalProps {
   settings: AppSettings;
   onUpdateSettings: (next: AppSettings) => void;
   onResetSampleData: () => void;
+  onClearAllTables: () => void;
   onClose: () => void;
 }
 
@@ -71,9 +72,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   onUpdateSettings,
   onResetSampleData,
+  onClearAllTables,
   onClose,
 }) => {
-  const [confirmResetData, setConfirmResetData] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<'none' | 'sample' | 'clear'>('none');
 
   const patch = (partial: Partial<AppSettings>) => {
     onUpdateSettings({...settings, ...partial});
@@ -374,47 +376,66 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
 
-            {/* Reset Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
-              <button
-                type="button"
-                onClick={() => onUpdateSettings(DEFAULT_SETTINGS)}
-                className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>بازگردانی تنظیمات ظاهری به پیش‌فرض</span>
-              </button>
-
-              {!confirmResetData ? (
+            {/* Reset & Clear Controls */}
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => setConfirmResetData(true)}
-                  className="text-xs font-medium text-rose-600 hover:underline cursor-pointer"
+                  onClick={() => onUpdateSettings(DEFAULT_SETTINGS)}
+                  className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
                 >
-                  بازنشانی کل داده‌ها به حالت نمونه اولیه
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>بازگردانی تنظیمات ظاهری به پیش‌فرض</span>
                 </button>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-rose-600 font-medium">
-                    اطلاعات فعلی پاک شود؟
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmAction('clear')}
+                    className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300 cursor-pointer"
+                  >
+                    پاکسازی کامل جدول‌ها (شروع از صفر)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmAction('sample')}
+                    className="text-xs font-medium text-slate-600 hover:underline dark:text-slate-300 cursor-pointer"
+                  >
+                    بازگشت به داده‌های نمونه
+                  </button>
+                </div>
+              </div>
+
+              {confirmAction !== 'none' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-white px-3 py-2.5 dark:border-rose-800 dark:bg-slate-900">
+                  <span className="text-xs font-medium text-rose-700 dark:text-rose-300">
+                    {confirmAction === 'clear'
+                      ? 'همه ردیف‌های جدول پژوهش، اعضا و گزارش‌ها پاک شود تا از نو وارد کنید؟'
+                      : 'اطلاعات فعلی با داده‌های نمونه اولیه جایگزین شود؟'}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onResetSampleData();
-                      setConfirmResetData(false);
-                    }}
-                    className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700 cursor-pointer"
-                  >
-                    بله، بازنشانی شود
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmResetData(false)}
-                    className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 cursor-pointer"
-                  >
-                    لغو
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (confirmAction === 'clear') {
+                          onClearAllTables();
+                        } else {
+                          onResetSampleData();
+                        }
+                        setConfirmAction('none');
+                      }}
+                      className="rounded-md bg-rose-600 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer"
+                    >
+                      بله، انجام شود
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmAction('none')}
+                      className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 cursor-pointer"
+                    >
+                      لغو
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

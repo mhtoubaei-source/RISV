@@ -120,3 +120,12 @@ export interface AppDatabase {
   activeNucleusId: string;
   settings?: AppSettings;
 }
+
+export type SortDirection = 'asc' | 'desc';
+export type StatusSortBy = 'stage' | 'dwell';
+
+export interface SortConfig {
+  columnKey: string;
+  direction: SortDirection;
+  statusSortBy?: StatusSortBy;
+}
