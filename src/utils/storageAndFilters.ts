@@ -268,7 +268,11 @@ export function sortRecords(
   const {columnKey, direction, statusSortBy = 'stage'} = sortConfig;
   const mult = direction === 'asc' ? 1 : -1;
   const col = columns.find((c) => c.key === columnKey);
-  const customType = col?.isCustom ? detectCustomColumnType(records, columnKey) : 'text';
+  const customType = col?.isCustom
+    ? col.dataType && col.dataType !== 'auto'
+      ? col.dataType
+      : detectCustomColumnType(records, columnKey)
+    : 'text';
 
   const copy = [...records];
   copy.sort((a, b) => {

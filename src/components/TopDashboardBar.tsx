@@ -111,9 +111,9 @@ export const TopDashboardBar: React.FC<TopDashboardBarProps> = ({
   ];
 
   return (
-    <section className="space-y-4">
+    <section className="shrink-0 space-y-3">
       {/* Live KPI Cards */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         {kpiCards.map((card) => {
           const isSelected =
             (card.id === 'kpi_total' && activeFilter === 'all') ||
@@ -124,7 +124,7 @@ export const TopDashboardBar: React.FC<TopDashboardBarProps> = ({
               key={card.id}
               type="button"
               onClick={() => onSelectFilter(card.targetFilter)}
-              className={`group flex flex-col justify-between rounded-xl border bg-white p-4 text-right transition dark:bg-slate-900 cursor-pointer ${
+              className={`group flex flex-col justify-between rounded-xl border bg-white px-3.5 py-3 text-right transition dark:bg-slate-900 cursor-pointer ${
                 isSelected
                   ? 'border-slate-400 ring-1 ring-slate-300 dark:border-slate-600 dark:ring-slate-700'
                   : 'border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700'
@@ -135,12 +135,12 @@ export const TopDashboardBar: React.FC<TopDashboardBarProps> = ({
                   {card.label}
                 </span>
                 <span
-                  className={`text-2xl font-bold tabular-nums sm:text-3xl ${card.highlightTone}`}
+                  className={`text-xl font-bold tabular-nums sm:text-2xl ${card.highlightTone}`}
                 >
                   {toPersianDigits(card.value)}
                 </span>
               </div>
-              <p className="mt-2 truncate text-[11px] text-slate-400 dark:text-slate-500">
+              <p className="mt-1.5 truncate text-[11px] text-slate-400 dark:text-slate-500">
                 {card.hint}
               </p>
             </button>
@@ -149,7 +149,7 @@ export const TopDashboardBar: React.FC<TopDashboardBarProps> = ({
       </div>
 
       {/* Quick Filter Tabs + Search & Excel Tools */}
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-2.5 rounded-xl border border-slate-200 bg-white p-2.5 sm:px-3.5 sm:py-3 dark:border-slate-800 dark:bg-slate-900 lg:flex-row lg:items-center lg:justify-between">
         {/* One-Click Filter Bar */}
         <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
           {filterButtons.map((btn) => {

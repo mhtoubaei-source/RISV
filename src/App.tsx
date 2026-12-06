@@ -636,7 +636,7 @@ export default function App() {
   const recordToDelete = db.records.find((r) => r.id === deleteConfirmId);
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 dark:bg-[#0B1120] dark:text-slate-100 flex flex-col">
+    <div className="min-h-screen md:h-dvh md:overflow-y-auto bg-[#F8FAFC] text-slate-900 dark:bg-[#0B1120] dark:text-slate-100 flex flex-col">
       <HeaderBar
         activeNucleusName={activeNucleus?.name ?? 'هسته علمی'}
         onOpenNucleusModal={() => setShowNucleusModal(true)}
@@ -647,7 +647,7 @@ export default function App() {
         onImportJSON={handleImportJSON}
       />
 
-      <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 px-4 py-5 sm:px-6">
+      <main className="flex w-full flex-1 min-h-0 flex-col gap-3 px-3 py-2.5 sm:px-5 sm:py-3">
         <TopDashboardBar
           counts={counts}
           activeFilter={activeFilter}

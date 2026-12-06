@@ -40,7 +40,7 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
   const [menuPos, setMenuPos] = useState<{top: number; left: number; width: number}>({
     top: 0,
     left: 0,
-    width: 260,
+    width: 280,
   });
 
   const triggerRef = useRef<HTMLDivElement>(null);
@@ -71,7 +71,7 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
     const updatePosition = () => {
       if (!triggerRef.current) return;
       const rect = triggerRef.current.getBoundingClientRect();
-      const menuWidth = Math.max(270, rect.width);
+      const menuWidth = Math.max(285, rect.width);
       const viewportWidth = window.innerWidth;
       const viewportHeight = window.innerHeight;
 
@@ -81,7 +81,7 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
         left = viewportWidth - menuWidth - 12;
       }
 
-      const estimatedHeight = 320;
+      const estimatedHeight = 340;
       const openUpward = rect.bottom + estimatedHeight > viewportHeight && rect.top > estimatedHeight;
       const top = openUpward ? rect.top - estimatedHeight - 4 : rect.bottom + 6;
 
@@ -135,11 +135,11 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
   };
 
   return (
-    <div ref={triggerRef} className="flex flex-col gap-1.5 min-w-[205px]">
+    <div ref={triggerRef} className="flex flex-col gap-1.5 min-w-[235px] text-[14px]">
       {/* Unified Cell Status + Assignees Container */}
       <div className="flex flex-wrap items-center gap-1">
         <div
-          className="inline-flex max-w-full items-center rounded-lg border border-black/10 text-xs font-medium shadow-2xs transition"
+          className="inline-flex max-w-full items-center rounded-lg border border-black/10 text-[14px] font-medium shadow-2xs transition"
           style={{
             backgroundColor: currentOption.bgColor,
             color: currentOption.textColor,
@@ -148,18 +148,18 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
           <button
             type="button"
             onClick={() => setIsOpen((prev) => !prev)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 text-right cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 text-right text-[14px] cursor-pointer"
           >
             <span className="leading-snug">{currentOption.label}</span>
             <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-75" />
           </button>
 
           {assignees.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1 border-r border-current/25 pr-2 pl-2 py-1 text-[11px] font-normal">
+            <div className="flex flex-wrap items-center gap-1 border-r border-current/25 pr-2 pl-2 py-1 text-[14px] font-normal">
               {assignees.map((person) => (
                 <span
                   key={person}
-                  className="inline-flex items-center gap-0.5 rounded bg-black/10 px-1.5 py-0.5 leading-none"
+                  className="inline-flex items-center gap-0.5 rounded bg-black/10 px-1.5 py-0.5 leading-none text-[14px]"
                 >
                   <span>{person}</span>
                   <button
@@ -171,7 +171,7 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
                     title="حذف نام"
                     className="rounded hover:bg-black/15 p-0.5 cursor-pointer"
                   >
-                    <X className="h-2.5 w-2.5" />
+                    <X className="h-3 w-3" />
                   </button>
                 </span>
               ))}
@@ -181,9 +181,9 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
       </div>
 
       {/* Bottom Meta Line: Dwell Days Counter + Quick Add Person */}
-      <div className="flex items-center justify-between gap-2 text-[11px]">
+      <div className="flex items-center justify-between gap-2 text-[14px]">
         <span
-          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 tabular-nums font-medium ${
+          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 tabular-nums font-medium text-[14px] ${
             isOverdue
               ? 'border border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
               : 'text-slate-500 dark:text-slate-400'
@@ -195,9 +195,9 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
           }
         >
           {isOverdue ? (
-            <AlertTriangle className="h-3 w-3 text-rose-600 shrink-0" />
+            <AlertTriangle className="h-3.5 w-3.5 text-rose-600 shrink-0" />
           ) : (
-            <Clock className="h-3 w-3 text-slate-400 shrink-0" />
+            <Clock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
           )}
           <span>{toPersianDigits(dwellDays)} روز</span>
         </span>
@@ -219,24 +219,24 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
                 }
               }}
               placeholder="نام استاد/فرد..."
-              className="w-28 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] text-slate-900 focus:border-indigo-500 focus:outline-none"
+              className="w-32 rounded border border-slate-300 bg-white px-2 py-0.5 text-[14px] text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
             <button
               type="button"
               onClick={handleAddAssignee}
-              className="rounded bg-slate-900 p-1 text-white hover:bg-slate-800 cursor-pointer"
+              className="rounded bg-accent p-1.5 text-white cursor-pointer"
               title="ثبت نام"
             >
-              <Check className="h-2.5 w-2.5" />
+              <Check className="h-3 w-3" />
             </button>
           </div>
         ) : (
           <button
             type="button"
             onClick={() => setAddingTag(true)}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer"
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[14px] text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer"
           >
-            <UserPlus className="h-3 w-3" />
+            <UserPlus className="h-3.5 w-3.5" />
             <span>درج نام استاد</span>
           </button>
         )}
@@ -255,7 +255,7 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
               width: menuPos.width,
               zIndex: 60,
             }}
-            className="rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900"
+            className="rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900 text-[14px]"
           >
             <div className="max-h-60 overflow-y-auto p-1.5 space-y-1">
               {options.map((opt) => {
@@ -268,20 +268,20 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
                       onSelectStatus(opt.id);
                       setIsOpen(false);
                     }}
-                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-right text-xs transition cursor-pointer ${
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-right text-[14px] transition cursor-pointer ${
                       selected
                         ? 'bg-slate-100 font-semibold dark:bg-slate-800'
                         : 'hover:bg-slate-50 dark:hover:bg-slate-800/70'
                     }`}
                   >
                     <span
-                      className="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium"
+                      className="inline-flex items-center rounded-md px-2.5 py-0.5 text-[14px] font-medium"
                       style={{backgroundColor: opt.bgColor, color: opt.textColor}}
                     >
                       {opt.label}
                     </span>
                     {selected && (
-                      <Check className="h-3.5 w-3.5 text-slate-900 dark:text-slate-100 shrink-0" />
+                      <Check className="h-4 w-4 text-slate-900 dark:text-slate-100 shrink-0" />
                     )}
                   </button>
                 );
@@ -290,7 +290,7 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
 
             {/* Inline Quick Add Assignee Inside Dropdown */}
             <div className="border-t border-slate-100 px-2.5 py-2 dark:border-slate-800">
-              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+              <label className="block text-[14px] font-medium text-slate-500 dark:text-slate-400 mb-1">
                 افزودن سریع استاد / فرد مرتبط
               </label>
               <div className="flex items-center gap-1">
@@ -305,7 +305,7 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
                     }
                   }}
                   placeholder="مثلاً: استاد جعفری"
-                  className="flex-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-900 focus:border-slate-400 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="flex-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[14px] text-slate-900 focus:border-slate-400 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
                 <button
                   type="button"
@@ -313,7 +313,7 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
                   className="rounded-md bg-accent p-1.5 text-white cursor-pointer"
                   title="افزودن"
                 >
-                  <Plus className="h-3.5 w-3.5" />
+                  <Plus className="h-4 w-4" />
                 </button>
               </div>
             </div>
@@ -326,9 +326,9 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
                   setIsOpen(false);
                   onOpenOptionsManager();
                 }}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-slate-50 px-3 py-2 text-[14px] font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
               >
-                <Settings2 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                <Settings2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                 <span>مدیریت گزینه‌ها و رنگ‌ها</span>
               </button>
             </div>

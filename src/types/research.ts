@@ -44,12 +44,15 @@ export interface ResearchRecord {
   createdAt: string;
 }
 
+export type ColumnDataType = 'auto' | 'text' | 'number' | 'date';
+
 export interface TableColumn {
   id: string;
   key: string;
   label: string;
   isCore: boolean;
   isCustom?: boolean;
+  dataType?: ColumnDataType;
   visible: boolean;
 }
 

@@ -14,6 +14,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
+  ColumnDataType,
   ResearchRecord,
   SortConfig,
   StatusKind,
@@ -59,6 +60,7 @@ interface InlineTextCellProps {
   value: string;
   placeholder: string;
   multiline?: boolean;
+  inputType?: ColumnDataType;
   onSave: (val: string) => void;
   className?: string;
 }
@@ -67,6 +69,7 @@ const InlineTextCell: React.FC<InlineTextCellProps> = ({
   value,
   placeholder,
   multiline = false,
+  inputType = 'text',
   onSave,
   className = '',
 }) => {
@@ -81,25 +84,32 @@ const InlineTextCell: React.FC<InlineTextCellProps> = ({
   };
 
   if (editing) {
-    return multiline ? (
-      <textarea
-        autoFocus
-        rows={2}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            setDraft(value);
-            setEditing(false);
-          }
-        }}
-        className="w-full rounded-lg border border-indigo-400 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none dark:bg-slate-800 dark:text-slate-100"
-      />
-    ) : (
+    if (multiline) {
+      return (
+        <textarea
+          autoFocus
+          rows={2}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setDraft(value);
+              setEditing(false);
+            }
+          }}
+          className="w-full rounded-lg border border-indigo-400 bg-white px-2.5 py-1.5 text-[14px] text-slate-900 focus:outline-none dark:bg-slate-800 dark:text-slate-100"
+        />
+      );
+    }
+
+    const htmlInputType =
+      inputType === 'number' ? 'number' : inputType === 'date' ? 'date' : 'text';
+
+    return (
       <input
         autoFocus
-        type="text"
+        type={htmlInputType}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
@@ -110,7 +120,7 @@ const InlineTextCell: React.FC<InlineTextCellProps> = ({
             setEditing(false);
           }
         }}
-        className="w-full rounded-lg border border-indigo-400 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none dark:bg-slate-800 dark:text-slate-100"
+        className="w-full rounded-lg border border-indigo-400 bg-white px-2.5 py-1.5 text-[14px] text-slate-900 focus:outline-none dark:bg-slate-800 dark:text-slate-100"
       />
     );
   }
@@ -125,13 +135,13 @@ const InlineTextCell: React.FC<InlineTextCellProps> = ({
       className={`group/edit flex cursor-text items-start justify-between gap-1.5 rounded-lg px-1.5 py-1 transition hover:bg-slate-100/80 dark:hover:bg-slate-800/80 ${className}`}
     >
       <span
-        className={`text-xs leading-relaxed ${
+        className={`text-[14px] leading-snug ${
           value ? 'text-slate-800 dark:text-slate-200' : 'text-slate-400 dark:text-slate-500'
         }`}
       >
         {value || placeholder}
       </span>
-      <Pencil className="mt-0.5 h-3 w-3 shrink-0 text-slate-300 opacity-0 transition group-hover/edit:opacity-100 dark:text-slate-600" />
+      <Pencil className="mt-1 h-3.5 w-3.5 shrink-0 text-slate-300 opacity-0 transition group-hover/edit:opacity-100 dark:text-slate-600" />
     </div>
   );
 };
@@ -177,7 +187,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
   const quickNameInputRef = useRef<HTMLInputElement>(null);
 
   const visibleColumns = columns.filter((col) => col.visible);
-  const cellPy = tableDensity === 'compact' ? 'py-2' : 'py-3.5';
+  const cellPy = tableDensity === 'compact' ? 'py-2' : 'py-3';
 
   const effectiveInstId = quickInstId || institutionOptions[0]?.id || 'inst_awaiting_paper';
   const effectiveResId = quickResId || researcherOptions[0]?.id || 'res_delivered';
@@ -244,42 +254,42 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
   const isFilteredEmpty = records.length === 0 && totalRecordsCount > 0;
 
   return (
-    <div className="space-y-3">
+    <div className="flex flex-1 min-h-0 flex-col gap-3 text-[14px]">
       {/* Mobile View Mode Switcher (Overview Table vs Detailed Cards) */}
       <div className="flex items-center justify-between gap-2 md:hidden">
         <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
           <button
             type="button"
             onClick={() => setMobileViewMode('overview')}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[14px] font-medium transition cursor-pointer ${
               mobileViewMode === 'overview'
                 ? 'bg-accent text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-300'
             }`}
           >
-            <TableProperties className="h-3.5 w-3.5" />
+            <TableProperties className="h-4 w-4" />
             <span>نمای کلی (جدول)</span>
           </button>
           <button
             type="button"
             onClick={() => setMobileViewMode('detailed')}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[14px] font-medium transition cursor-pointer ${
               mobileViewMode === 'detailed'
                 ? 'bg-accent text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-300'
             }`}
           >
-            <LayoutGrid className="h-3.5 w-3.5" />
+            <LayoutGrid className="h-4 w-4" />
             <span>نمای جزئی (کارت)</span>
           </button>
         </div>
 
-        <span className="text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
+        <span className="text-[14px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
           {toPersianDigits(records.length)} مورد
         </span>
       </div>
 
-      {/* Mobile Sort Bar (helpful in Detailed Card mode and quick overview) */}
+      {/* Mobile Sort Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 md:hidden">
         <div className="flex flex-1 items-center gap-1.5">
           <select
@@ -292,7 +302,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                 onToggleSort(key);
               }
             }}
-            className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+            className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[14px] text-slate-700 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
           >
             <option value="">مرتب‌سازی: ترتیب پیش‌فرض</option>
             {visibleColumns.map((col) => (
@@ -306,17 +316,17 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
             <button
               type="button"
               onClick={() => onToggleSort(sortConfig.columnKey)}
-              className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+              className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[14px] font-medium text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
               title="تغییر جهت یا بازگشت به حالت اولیه"
             >
               {sortConfig.direction === 'asc' ? (
                 <>
-                  <ArrowUp className="h-3.5 w-3.5 text-accent dark:text-indigo-400" />
+                  <ArrowUp className="h-4 w-4 text-accent dark:text-indigo-400" />
                   <span>صعودی</span>
                 </>
               ) : (
                 <>
-                  <ArrowDown className="h-3.5 w-3.5 text-accent dark:text-indigo-400" />
+                  <ArrowDown className="h-4 w-4 text-accent dark:text-indigo-400" />
                   <span>نزولی</span>
                 </>
               )}
@@ -327,40 +337,49 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
 
       {/* Filter-empty Notice */}
       {isFilteredEmpty && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[14px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
           <span>موردی مطابق فیلتر یا جستجوی فعلی یافت نشد.</span>
           <button
             type="button"
             onClick={onResetFilters}
-            className="rounded-lg bg-amber-900 px-3 py-1 text-xs font-semibold text-white hover:bg-amber-800 cursor-pointer"
+            className="rounded-lg bg-amber-900 px-3 py-1.5 text-[14px] font-semibold text-white hover:bg-amber-800 cursor-pointer"
           >
             نمایش همه موارد
           </button>
         </div>
       )}
 
-      {/* Desktop Data Grid (always renders with bottom Quick-Add Row even when table is empty) */}
-      <div className="hidden md:block overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-right">
+      {/* Desktop Data Grid: Full-Viewport Bounded Scroll Container with Frozen Top Header + Frozen Right Name Column */}
+      <div className="hidden md:flex flex-1 min-h-[240px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+        <div className="table-scroll-viewport flex-1 min-h-0 overflow-auto">
+          <table className="w-full border-separate border-spacing-0 text-right text-[14px]">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
-                <th className="w-10 px-3 py-3.5 text-center">#</th>
+              <tr className="text-[14px] font-semibold text-slate-700 dark:text-slate-200">
+                <th className="sticky top-0 right-0 z-30 w-11 min-w-[44px] max-w-[44px] border-b border-l border-slate-200 bg-slate-100 px-2 py-3.5 text-center dark:border-slate-700 dark:bg-slate-800">
+                  #
+                </th>
                 {visibleColumns.map((col) => {
                   const isSorted = sortConfig?.columnKey === col.key;
                   const isStatusCol =
                     col.key === 'institutionStatus' || col.key === 'researcherStatus';
+                  const isFrozenName = col.key === 'fullName';
 
                   return (
                     <th
                       key={col.id}
-                      className={`px-3.5 py-3 whitespace-nowrap ${
-                        col.key === 'title' ? 'min-w-[220px]' : ''
-                      } ${col.key === 'notes' ? 'min-w-[180px]' : ''} ${
-                        isSorted ? 'bg-slate-100/80 text-slate-900 dark:bg-slate-800 dark:text-white' : ''
+                      className={`sticky top-0 border-b border-slate-200 px-3.5 py-3 whitespace-nowrap dark:border-slate-700 ${
+                        isFrozenName
+                          ? 'right-[44px] z-30 min-w-[205px] border-l border-slate-200 dark:border-slate-700 shadow-[-3px_0_8px_-3px_rgba(15,23,42,0.08)]'
+                          : 'z-20'
+                      } ${col.key === 'title' ? 'min-w-[240px]' : ''} ${
+                        col.key === 'notes' ? 'min-w-[210px]' : ''
+                      } ${
+                        isSorted
+                          ? 'bg-slate-200/95 text-slate-900 dark:bg-slate-700 dark:text-white'
+                          : 'bg-slate-100 dark:bg-slate-800'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => onToggleSort(col.key)}
@@ -371,17 +390,17 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                                 : 'مرتب‌سازی نزولی (کلیک برای بازگشت به ترتیب اولیه)'
                               : 'مرتب‌سازی ستون (صعودی / نزولی / پیش‌فرض)'
                           }
-                          className="group/th flex flex-1 items-center gap-1.5 text-right transition hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                          className="group/th flex flex-1 items-center gap-1.5 text-right text-[14px] transition hover:text-slate-900 dark:hover:text-white cursor-pointer"
                         >
                           <span>{col.label}</span>
                           {isSorted ? (
                             sortConfig.direction === 'asc' ? (
-                              <ArrowUp className="h-3.5 w-3.5 shrink-0 text-accent dark:text-indigo-400" />
+                              <ArrowUp className="h-4 w-4 shrink-0 text-accent dark:text-indigo-400" />
                             ) : (
-                              <ArrowDown className="h-3.5 w-3.5 shrink-0 text-accent dark:text-indigo-400" />
+                              <ArrowDown className="h-4 w-4 shrink-0 text-accent dark:text-indigo-400" />
                             )
                           ) : (
-                            <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-slate-400 opacity-0 transition group-hover/th:opacity-75" />
+                            <ArrowUpDown className="h-4 w-4 shrink-0 text-slate-400 opacity-0 transition group-hover/th:opacity-75" />
                           )}
                         </button>
 
@@ -393,7 +412,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                               onToggleStatusSortBy();
                             }}
                             title="تغییر معیار مرتب‌سازی: ترتیب مراحل یا روزهای ماندگاری"
-                            className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+                            className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[14px] font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
                           >
                             {sortConfig.statusSortBy === 'dwell' ? 'روز تاخیر' : 'ترتیب مراحل'}
                           </button>
@@ -402,15 +421,18 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                     </th>
                   );
                 })}
-                <th className="w-16 px-3 py-3.5 text-center">عملیات</th>
+                <th className="sticky top-0 z-20 w-20 border-b border-slate-200 bg-slate-100 px-3 py-3.5 text-center dark:border-slate-700 dark:bg-slate-800">
+                  عملیات
+                </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+
+            <tbody>
               {records.length === 0 && !isFilteredEmpty && (
                 <tr>
                   <td
                     colSpan={visibleColumns.length + 2}
-                    className="px-4 py-8 text-center text-xs text-slate-400 dark:text-slate-500"
+                    className="border-b border-slate-100 px-4 py-10 text-center text-[14px] text-slate-400 dark:border-slate-800 dark:text-slate-500"
                   >
                     جدول در حال حاضر خالی است. می‌توانید ردیف اول را مستقیم از ردیف پایین جدول اضافه کنید یا فایل اکسل وارد نمایید.
                   </td>
@@ -421,22 +443,32 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                 const delayed = isDelayedRecord(rec, delayThresholdDays);
                 const finOpt = getOptionById(financeOptions, rec.financialStatusId) ?? financeOptions[0];
                 const totalPaid = getTotalPaid(rec);
+                const frozenCellBg = delayed
+                  ? 'bg-[#FFF7F8] group-hover/row:bg-[#FFEFF2] dark:bg-[#1B121D] dark:group-hover/row:bg-[#231626]'
+                  : 'bg-white group-hover/row:bg-slate-50 dark:bg-slate-900 dark:group-hover/row:bg-slate-800';
 
                 return (
                   <tr
                     key={rec.id}
-                    className={`align-top transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40 ${
-                      delayed ? 'bg-rose-50/25 dark:bg-rose-950/15' : ''
+                    className={`group/row align-top transition ${
+                      delayed
+                        ? 'bg-[#FFF7F8] hover:bg-[#FFEFF2] dark:bg-[#1B121D] dark:hover:bg-[#231626]'
+                        : 'bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800/50'
                     }`}
                   >
-                    <td className={`px-3 ${cellPy} text-center text-xs font-medium text-slate-400 tabular-nums`}>
+                    <td
+                      className={`sticky right-0 z-10 w-11 min-w-[44px] max-w-[44px] border-b border-l border-slate-100 px-2 ${cellPy} text-center text-[14px] font-medium text-slate-400 tabular-nums dark:border-slate-800 ${frozenCellBg}`}
+                    >
                       {toPersianDigits(index + 1)}
                     </td>
 
                     {visibleColumns.map((col) => {
                       if (col.key === 'fullName') {
                         return (
-                          <td key={col.id} className={`px-3.5 ${cellPy} min-w-[165px]`}>
+                          <td
+                            key={col.id}
+                            className={`sticky right-[44px] z-10 min-w-[205px] border-b border-l border-slate-200 px-3.5 ${cellPy} dark:border-slate-700/80 shadow-[-3px_0_8px_-3px_rgba(15,23,42,0.08)] ${frozenCellBg}`}
+                          >
                             {editingNameId === rec.id ? (
                               <input
                                 autoFocus
@@ -459,7 +491,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                                     setEditingNameId(null);
                                   }
                                 }}
-                                className="w-full rounded-lg border border-indigo-400 bg-white px-2.5 py-1 text-xs font-semibold text-slate-900 focus:outline-none dark:bg-slate-800 dark:text-slate-100"
+                                className="w-full rounded-lg border border-indigo-400 bg-white px-2.5 py-1 text-[14px] font-semibold text-slate-900 focus:outline-none dark:bg-slate-800 dark:text-slate-100"
                               />
                             ) : (
                               <div className="flex items-start justify-between gap-1.5">
@@ -469,11 +501,11 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                                   title="مشاهده سوابق و تاریخچه خودکار تغییرات پرونده"
                                   className="group/name text-right cursor-pointer"
                                 >
-                                  <span className="text-xs font-semibold text-slate-900 underline decoration-slate-300 underline-offset-4 transition group-hover/name:text-indigo-700 group-hover/name:decoration-indigo-400 dark:text-slate-100 dark:decoration-slate-600 dark:group-hover/name:text-indigo-400">
+                                  <span className="text-[14px] font-semibold text-slate-900 underline decoration-slate-300 underline-offset-4 transition group-hover/name:text-indigo-700 group-hover/name:decoration-indigo-400 dark:text-slate-100 dark:decoration-slate-600 dark:group-hover/name:text-indigo-400">
                                     {rec.fullName}
                                   </span>
-                                  <span className="mt-1 flex items-center gap-1 text-[11px] text-slate-400 group-hover/name:text-indigo-600 dark:text-slate-500 dark:group-hover/name:text-indigo-400">
-                                    <History className="h-3 w-3" />
+                                  <span className="mt-1 flex items-center gap-1 text-[14px] text-slate-400 group-hover/name:text-indigo-600 dark:text-slate-500 dark:group-hover/name:text-indigo-400">
+                                    <History className="h-3.5 w-3.5" />
                                     <span className="tabular-nums">
                                       {toPersianDigits(rec.history.length)} سابقه
                                     </span>
@@ -486,9 +518,9 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                                     setEditingNameId(rec.id);
                                   }}
                                   title="ویرایش نام"
-                                  className="rounded p-1 text-slate-300 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                                  className="rounded p-1 text-slate-300 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-600 dark:hover:bg-slate-700 dark:hover:text-slate-200 cursor-pointer"
                                 >
-                                  <Pencil className="h-3 w-3" />
+                                  <Pencil className="h-3.5 w-3.5" />
                                 </button>
                               </div>
                             )}
@@ -498,9 +530,12 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
 
                       if (col.key === 'phone') {
                         return (
-                          <td key={col.id} className={`px-3.5 ${cellPy} whitespace-nowrap`}>
+                          <td
+                            key={col.id}
+                            className={`border-b border-slate-100 px-3.5 ${cellPy} whitespace-nowrap dark:border-slate-800`}
+                          >
                             <div className="flex items-center gap-1.5">
-                              <div className="min-w-[105px]">
+                              <div className="min-w-[120px]">
                                 <InlineTextCell
                                   value={rec.phone}
                                   placeholder="ثبت شماره..."
@@ -513,16 +548,16 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                                   type="button"
                                   onClick={() => handleCopyPhone(rec.id, rec.phone)}
                                   title="کپی سریع شماره"
-                                  className={`rounded-md border px-1.5 py-1 text-[11px] transition cursor-pointer ${
+                                  className={`rounded-md border px-2 py-1 text-[14px] transition cursor-pointer ${
                                     copiedId === rec.id
                                       ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                                       : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                                   }`}
                                 >
                                   {copiedId === rec.id ? (
-                                    <Check className="h-3 w-3" />
+                                    <Check className="h-3.5 w-3.5" />
                                   ) : (
-                                    <Copy className="h-3 w-3" />
+                                    <Copy className="h-3.5 w-3.5" />
                                   )}
                                 </button>
                               )}
@@ -533,7 +568,10 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
 
                       if (col.key === 'title') {
                         return (
-                          <td key={col.id} className={`px-3.5 ${cellPy} max-w-[280px]`}>
+                          <td
+                            key={col.id}
+                            className={`border-b border-slate-100 px-3.5 ${cellPy} min-w-[240px] max-w-[320px] dark:border-slate-800`}
+                          >
                             <InlineTextCell
                               value={rec.title}
                               placeholder="عنوان پژوهش را وارد کنید..."
@@ -546,7 +584,10 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
 
                       if (col.key === 'institutionStatus') {
                         return (
-                          <td key={col.id} className={`px-3.5 ${cellPy}`}>
+                          <td
+                            key={col.id}
+                            className={`border-b border-slate-100 px-3.5 ${cellPy} dark:border-slate-800`}
+                          >
                             <AdvancedStatusCell
                               currentOptionId={rec.institutionStatusId}
                               options={institutionOptions}
@@ -565,7 +606,10 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
 
                       if (col.key === 'researcherStatus') {
                         return (
-                          <td key={col.id} className={`px-3.5 ${cellPy}`}>
+                          <td
+                            key={col.id}
+                            className={`border-b border-slate-100 px-3.5 ${cellPy} dark:border-slate-800`}
+                          >
                             <AdvancedStatusCell
                               currentOptionId={rec.researcherStatusId}
                               options={researcherOptions}
@@ -584,23 +628,26 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
 
                       if (col.key === 'finance') {
                         return (
-                          <td key={col.id} className={`px-3.5 ${cellPy} whitespace-nowrap`}>
+                          <td
+                            key={col.id}
+                            className={`border-b border-slate-100 px-3.5 ${cellPy} whitespace-nowrap dark:border-slate-800`}
+                          >
                             <button
                               type="button"
                               onClick={() => onOpenFinance(rec.id)}
-                              className="group/fin flex flex-col items-start gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-right transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700/70 cursor-pointer"
+                              className="group/fin flex flex-col items-start gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-right transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700/70 cursor-pointer"
                             >
                               <span
-                                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium"
+                                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[14px] font-medium"
                                 style={{
                                   backgroundColor: finOpt?.bgColor ?? '#F1F5F9',
                                   color: finOpt?.textColor ?? '#475569',
                                 }}
                               >
-                                <Wallet className="h-3 w-3 opacity-80" />
+                                <Wallet className="h-3.5 w-3.5 opacity-80" />
                                 <span>{finOpt?.label ?? 'بدون پرداخت'}</span>
                               </span>
-                              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
+                              <span className="text-[14px] font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
                                 {totalPaid > 0 ? formatCurrencyToman(totalPaid) : `${toPersianDigits(0)} تومان`}
                               </span>
                             </button>
@@ -610,7 +657,10 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
 
                       if (col.key === 'notes') {
                         return (
-                          <td key={col.id} className={`px-3.5 ${cellPy} max-w-[230px]`}>
+                          <td
+                            key={col.id}
+                            className={`border-b border-slate-100 px-3.5 ${cellPy} min-w-[210px] max-w-[270px] dark:border-slate-800`}
+                          >
                             <InlineTextCell
                               value={rec.notes}
                               placeholder="افزودن نکته یا توضیح..."
@@ -622,17 +672,23 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                       }
 
                       return (
-                        <td key={col.id} className={`px-3.5 ${cellPy} min-w-[140px]`}>
+                        <td
+                          key={col.id}
+                          className={`border-b border-slate-100 px-3.5 ${cellPy} min-w-[165px] dark:border-slate-800`}
+                        >
                           <InlineTextCell
                             value={rec.customFields[col.key] ?? ''}
                             placeholder="وارد کردن مقدار..."
+                            inputType={col.dataType ?? 'text'}
                             onSave={(val) => onUpdateCustomField(rec.id, col.key, val)}
                           />
                         </td>
                       );
                     })}
 
-                    <td className={`px-3 ${cellPy} text-center`}>
+                    <td
+                      className={`border-b border-slate-100 px-3 ${cellPy} text-center dark:border-slate-800`}
+                    >
                       <button
                         type="button"
                         onClick={() => onDeleteRecord(rec.id)}
@@ -649,15 +705,18 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
 
             {/* Bottom Inline Quick-Add Row Aligned Under Every Column */}
             <tfoot>
-              <tr className="border-t-2 border-slate-200 bg-slate-50/90 dark:border-slate-700 dark:bg-slate-800/70">
-                <td className="px-3 py-3 text-center">
-                  <Plus className="mx-auto h-4 w-4 text-slate-400" />
+              <tr className="bg-slate-50/95 dark:bg-slate-800/80 text-[14px]">
+                <td className="sticky right-0 z-10 w-11 min-w-[44px] max-w-[44px] border-t-2 border-l border-slate-200 bg-slate-50 px-2 py-3 text-center dark:border-slate-700 dark:bg-slate-800">
+                  <Plus className="mx-auto h-4 w-4 text-slate-500" />
                 </td>
 
                 {visibleColumns.map((col) => {
                   if (col.key === 'fullName') {
                     return (
-                      <td key={col.id} className="px-2.5 py-2.5">
+                      <td
+                        key={col.id}
+                        className="sticky right-[44px] z-10 border-t-2 border-l border-slate-200 bg-slate-50 px-2.5 py-2.5 dark:border-slate-700 dark:bg-slate-800 shadow-[-3px_0_8px_-3px_rgba(15,23,42,0.08)]"
+                      >
                         <input
                           ref={quickNameInputRef}
                           type="text"
@@ -665,7 +724,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                           onChange={(e) => setQuickName(e.target.value)}
                           onKeyDown={handleQuickKeyDown}
                           placeholder="+ نام پژوهشگر جدید..."
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[14px] text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         />
                       </td>
                     );
@@ -673,14 +732,14 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
 
                   if (col.key === 'phone') {
                     return (
-                      <td key={col.id} className="px-2.5 py-2.5">
+                      <td key={col.id} className="border-t-2 border-slate-200 px-2.5 py-2.5 dark:border-slate-700">
                         <input
                           type="text"
                           value={quickPhone}
                           onChange={(e) => setQuickPhone(e.target.value)}
                           onKeyDown={handleQuickKeyDown}
                           placeholder="0912..."
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[14px] font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         />
                       </td>
                     );
@@ -688,14 +747,14 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
 
                   if (col.key === 'title') {
                     return (
-                      <td key={col.id} className="px-2.5 py-2.5">
+                      <td key={col.id} className="border-t-2 border-slate-200 px-2.5 py-2.5 dark:border-slate-700">
                         <input
                           type="text"
                           value={quickTitle}
                           onChange={(e) => setQuickTitle(e.target.value)}
                           onKeyDown={handleQuickKeyDown}
                           placeholder="عنوان پژوهش..."
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[14px] text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         />
                       </td>
                     );
@@ -703,11 +762,11 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
 
                   if (col.key === 'institutionStatus') {
                     return (
-                      <td key={col.id} className="px-2.5 py-2.5">
+                      <td key={col.id} className="border-t-2 border-slate-200 px-2.5 py-2.5 dark:border-slate-700">
                         <select
                           value={effectiveInstId}
                           onChange={(e) => setQuickInstId(e.target.value)}
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[14px] text-slate-800 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         >
                           {institutionOptions.map((o) => (
                             <option key={o.id} value={o.id}>
@@ -721,11 +780,11 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
 
                   if (col.key === 'researcherStatus') {
                     return (
-                      <td key={col.id} className="px-2.5 py-2.5">
+                      <td key={col.id} className="border-t-2 border-slate-200 px-2.5 py-2.5 dark:border-slate-700">
                         <select
                           value={effectiveResId}
                           onChange={(e) => setQuickResId(e.target.value)}
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[14px] text-slate-800 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         >
                           {researcherOptions.map((o) => (
                             <option key={o.id} value={o.id}>
@@ -739,11 +798,11 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
 
                   if (col.key === 'finance') {
                     return (
-                      <td key={col.id} className="px-2.5 py-2.5">
+                      <td key={col.id} className="border-t-2 border-slate-200 px-2.5 py-2.5 dark:border-slate-700">
                         <select
                           value={effectiveFinId}
                           onChange={(e) => setQuickFinId(e.target.value)}
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[14px] text-slate-800 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         >
                           {financeOptions.map((o) => (
                             <option key={o.id} value={o.id}>
@@ -757,43 +816,46 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
 
                   if (col.key === 'notes') {
                     return (
-                      <td key={col.id} className="px-2.5 py-2.5">
+                      <td key={col.id} className="border-t-2 border-slate-200 px-2.5 py-2.5 dark:border-slate-700">
                         <input
                           type="text"
                           value={quickNotes}
                           onChange={(e) => setQuickNotes(e.target.value)}
                           onKeyDown={handleQuickKeyDown}
                           placeholder="توضیحات..."
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[14px] text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         />
                       </td>
                     );
                   }
 
+                  const customInputType =
+                    col.dataType === 'number' ? 'number' : col.dataType === 'date' ? 'date' : 'text';
+
                   return (
-                    <td key={col.id} className="px-2.5 py-2.5">
+                    <td key={col.id} className="border-t-2 border-slate-200 px-2.5 py-2.5 dark:border-slate-700">
                       <input
-                        type="text"
+                        type={customInputType}
                         value={quickCustom[col.key] ?? ''}
                         onChange={(e) =>
                           setQuickCustom((prev) => ({...prev, [col.key]: e.target.value}))
                         }
                         onKeyDown={handleQuickKeyDown}
                         placeholder={`${col.label}...`}
-                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[14px] text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </td>
                   );
                 })}
 
-                <td className="px-2.5 py-2.5 text-center">
+                <td className="border-t-2 border-slate-200 px-2.5 py-2.5 text-center dark:border-slate-700">
                   <button
                     type="button"
                     onClick={handleCommitQuickRow}
                     title="افزودن ردیف در پایین جدول (Enter)"
-                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-[14px] font-semibold text-white whitespace-nowrap cursor-pointer"
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-4 w-4" />
                     <span>ثبت</span>
                   </button>
                 </td>
@@ -806,14 +868,14 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
       {/* Mobile Overview Table Mode (< md && mobileViewMode === 'overview') */}
       {mobileViewMode === 'overview' && (
         <div className="md:hidden overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-right text-[11px]">
+          <div className="table-scroll-viewport max-h-[65vh] overflow-auto">
+            <table className="w-full border-separate border-spacing-0 text-right text-[14px]">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-300">
+                <tr className="text-[14px] text-slate-600 dark:text-slate-300">
                   {(
                     [
                       {key: 'fullName', label: 'نام پژوهشگر', sticky: true},
-                      {key: 'title', label: 'عنوان پژوهش', minW: 'min-w-[140px]'},
+                      {key: 'title', label: 'عنوان پژوهش', minW: 'min-w-[170px]'},
                       {key: 'institutionStatus', label: 'وضعیت مؤسسه'},
                       {key: 'researcherStatus', label: 'وضعیت پژوهشگر'},
                       {key: 'finance', label: 'مالی'},
@@ -823,23 +885,23 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                     return (
                       <th
                         key={mCol.key}
-                        className={`${
+                        className={`sticky top-0 border-b border-slate-200 bg-slate-100 px-3 py-2.5 font-semibold whitespace-nowrap dark:border-slate-700 dark:bg-slate-800 ${
                           mCol.sticky
-                            ? 'sticky right-0 z-10 bg-slate-50 dark:bg-slate-800 border-l border-slate-200 dark:border-slate-700'
-                            : ''
-                        } ${mCol.minW ?? ''} px-2.5 py-2.5 font-semibold whitespace-nowrap`}
+                            ? 'right-0 z-30 border-l border-slate-200 dark:border-slate-700 shadow-[-2px_0_6px_-2px_rgba(0,0,0,0.08)]'
+                            : 'z-20'
+                        } ${mCol.minW ?? ''}`}
                       >
                         <button
                           type="button"
                           onClick={() => onToggleSort(mCol.key)}
-                          className="flex items-center gap-1 text-right cursor-pointer"
+                          className="flex items-center gap-1 text-right text-[14px] cursor-pointer"
                         >
                           <span>{mCol.label}</span>
                           {active &&
                             (sortConfig.direction === 'asc' ? (
-                              <ArrowUp className="h-3 w-3 text-accent dark:text-indigo-400 shrink-0" />
+                              <ArrowUp className="h-3.5 w-3.5 text-accent dark:text-indigo-400 shrink-0" />
                             ) : (
-                              <ArrowDown className="h-3 w-3 text-accent dark:text-indigo-400 shrink-0" />
+                              <ArrowDown className="h-3.5 w-3.5 text-accent dark:text-indigo-400 shrink-0" />
                             ))}
                         </button>
                       </th>
@@ -847,10 +909,10 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                   })}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody>
                 {records.length === 0 && !isFilteredEmpty && (
                   <tr>
-                    <td colSpan={5} className="px-3 py-6 text-center text-xs text-slate-400">
+                    <td colSpan={5} className="px-3 py-6 text-center text-[14px] text-slate-400">
                       جدول خالی است — از فرم پایین جدول برای افزودن استفاده کنید.
                     </td>
                   </tr>
@@ -868,22 +930,22 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                       key={rec.id}
                       className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
                     >
-                      <td className="sticky right-0 z-10 bg-white px-2.5 py-2.5 font-semibold text-slate-900 dark:bg-slate-900 dark:text-slate-100 whitespace-nowrap border-l border-slate-100 dark:border-slate-800">
+                      <td className="sticky right-0 z-10 border-b border-l border-slate-100 bg-white px-3 py-2.5 font-semibold text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 whitespace-nowrap shadow-[-2px_0_6px_-2px_rgba(0,0,0,0.06)]">
                         <button
                           type="button"
                           onClick={() => onOpenHistory(rec.id)}
-                          className="text-right underline decoration-slate-300 underline-offset-2"
+                          className="text-right text-[14px] underline decoration-slate-300 underline-offset-2"
                         >
                           {rec.fullName}
                         </button>
                       </td>
-                      <td className="px-2.5 py-2.5 text-slate-700 dark:text-slate-300 max-w-[170px] truncate">
+                      <td className="border-b border-slate-100 px-3 py-2.5 text-[14px] text-slate-700 dark:border-slate-800 dark:text-slate-300 max-w-[200px] truncate">
                         {rec.title}
                       </td>
-                      <td className="px-2.5 py-2.5 whitespace-nowrap">
-                        <div className="flex items-center gap-1">
+                      <td className="border-b border-slate-100 px-3 py-2.5 whitespace-nowrap dark:border-slate-800">
+                        <div className="flex items-center gap-1.5">
                           <span
-                            className="inline-block rounded px-1.5 py-0.5 text-[10px] font-medium"
+                            className="inline-block rounded px-2 py-0.5 text-[14px] font-medium"
                             style={{
                               backgroundColor: instOpt?.bgColor ?? '#E2E8F0',
                               color: instOpt?.textColor ?? '#1E293B',
@@ -892,7 +954,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                             {instOpt?.label}
                           </span>
                           <span
-                            className={`tabular-nums text-[10px] ${
+                            className={`tabular-nums text-[14px] ${
                               instDays > delayThresholdDays
                                 ? 'font-bold text-rose-600 dark:text-rose-400'
                                 : 'text-slate-400'
@@ -902,10 +964,10 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                           </span>
                         </div>
                       </td>
-                      <td className="px-2.5 py-2.5 whitespace-nowrap">
-                        <div className="flex items-center gap-1">
+                      <td className="border-b border-slate-100 px-3 py-2.5 whitespace-nowrap dark:border-slate-800">
+                        <div className="flex items-center gap-1.5">
                           <span
-                            className="inline-block rounded px-1.5 py-0.5 text-[10px] font-medium"
+                            className="inline-block rounded px-2 py-0.5 text-[14px] font-medium"
                             style={{
                               backgroundColor: resOpt?.bgColor ?? '#E2E8F0',
                               color: resOpt?.textColor ?? '#1E293B',
@@ -914,7 +976,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                             {resOpt?.label}
                           </span>
                           <span
-                            className={`tabular-nums text-[10px] ${
+                            className={`tabular-nums text-[14px] ${
                               resDays > delayThresholdDays
                                 ? 'font-bold text-rose-600 dark:text-rose-400'
                                 : 'text-slate-400'
@@ -924,11 +986,11 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                           </span>
                         </div>
                       </td>
-                      <td className="px-2.5 py-2.5 whitespace-nowrap">
+                      <td className="border-b border-slate-100 px-3 py-2.5 whitespace-nowrap dark:border-slate-800">
                         <button
                           type="button"
                           onClick={() => onOpenFinance(rec.id)}
-                          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium"
+                          className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[14px] font-medium"
                           style={{
                             backgroundColor: finOpt?.bgColor ?? '#F1F5F9',
                             color: finOpt?.textColor ?? '#475569',
@@ -948,7 +1010,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
               </tbody>
             </table>
           </div>
-          <div className="border-t border-slate-100 bg-slate-50/70 px-3 py-2 text-[10px] text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
+          <div className="border-t border-slate-100 bg-slate-50/70 px-3 py-2 text-[14px] text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
             برای ویرایش کامل وضعیت‌ها، درج نام استاد یا کپی شماره تماس، به «نمای جزئی» بروید.
           </div>
         </div>
@@ -958,7 +1020,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
       {mobileViewMode === 'detailed' && (
         <div className="space-y-3 md:hidden">
           {records.length === 0 && !isFilteredEmpty && (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-8 text-center text-xs text-slate-400 dark:border-slate-700 dark:bg-slate-900">
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-8 text-center text-[14px] text-slate-400 dark:border-slate-700 dark:bg-slate-900">
               جدول در حال حاضر خالی است. از فرم سریع زیر می‌توانید اولین مورد را ثبت کنید.
             </div>
           )}
@@ -970,7 +1032,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
             return (
               <div
                 key={rec.id}
-                className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 dark:border-slate-800 dark:bg-slate-900"
+                className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 text-[14px] dark:border-slate-800 dark:bg-slate-900"
               >
                 {/* Card Header: Name + Phone + History */}
                 <div className="flex items-start justify-between gap-2">
@@ -978,29 +1040,29 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenHistory(rec.id)}
-                      className="flex items-center gap-1.5 text-sm font-bold text-slate-900 underline decoration-slate-300 underline-offset-4 dark:text-slate-100 dark:decoration-slate-600"
+                      className="flex items-center gap-1.5 text-[14px] font-bold text-slate-900 underline decoration-slate-300 underline-offset-4 dark:text-slate-100 dark:decoration-slate-600"
                     >
-                      <span className="text-xs text-slate-400 tabular-nums">
+                      <span className="text-[14px] text-slate-400 tabular-nums">
                         {toPersianDigits(index + 1)}.
                       </span>
                       <span>{rec.fullName}</span>
                     </button>
-                    <div className="mt-1.5 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <div className="mt-1.5 flex items-center gap-2 text-[14px] text-slate-500 dark:text-slate-400">
                       <span className="tabular-nums font-mono">{rec.phone || 'بدون شماره'}</span>
                       {rec.phone && (
                         <button
                           type="button"
                           onClick={() => handleCopyPhone(rec.id, rec.phone)}
-                          className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-0.5 text-[11px] text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                          className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-0.5 text-[14px] text-slate-600 dark:border-slate-700 dark:text-slate-300"
                         >
                           {copiedId === rec.id ? (
                             <>
-                              <Check className="h-3 w-3 text-emerald-600" />
+                              <Check className="h-3.5 w-3.5 text-emerald-600" />
                               <span>کپی شد</span>
                             </>
                           ) : (
                             <>
-                              <Copy className="h-3 w-3" />
+                              <Copy className="h-3.5 w-3.5" />
                               <span>کپی</span>
                             </>
                           )}
@@ -1031,7 +1093,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
 
                 {/* Research Title */}
                 <div className="rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/60">
-                  <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-0.5">
+                  <span className="block text-[14px] font-medium text-slate-500 dark:text-slate-400 mb-0.5">
                     عنوان پژوهش
                   </span>
                   <InlineTextCell
@@ -1045,7 +1107,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                 {/* Institution & Researcher Statuses */}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1">
-                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    <span className="text-[14px] font-semibold text-slate-500 dark:text-slate-400">
                       وضعیت مؤسسه
                     </span>
                     <AdvancedStatusCell
@@ -1062,7 +1124,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                     />
                   </div>
                   <div className="space-y-1">
-                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    <span className="text-[14px] font-semibold text-slate-500 dark:text-slate-400">
                       وضعیت پژوهشگر
                     </span>
                     <AdvancedStatusCell
@@ -1085,10 +1147,10 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenFinance(rec.id)}
-                    className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700"
+                    className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-[14px] dark:border-slate-700"
                   >
                     <span
-                      className="rounded px-2 py-0.5 font-medium"
+                      className="rounded px-2 py-0.5 font-medium text-[14px]"
                       style={{
                         backgroundColor: finOpt?.bgColor ?? '#F1F5F9',
                         color: finOpt?.textColor ?? '#475569',
@@ -1096,7 +1158,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                     >
                       {finOpt?.label ?? 'بدون پرداخت'}
                     </span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                    <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums text-[14px]">
                       {formatCurrencyToman(totalPaid)}
                     </span>
                   </button>
@@ -1114,9 +1176,9 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
         </div>
       )}
 
-      {/* Mobile Bottom Quick-Add Bar (shown on < md in both overview and detailed modes) */}
-      <div className="md:hidden rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2.5 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+      {/* Mobile Bottom Quick-Add Bar */}
+      <div className="md:hidden rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2.5 text-[14px] dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-1.5 text-[14px] font-bold text-slate-800 dark:text-slate-200">
           <Plus className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
           <span>افزودن سریع ردیف جدید در پایین لیست</span>
         </div>
@@ -1126,14 +1188,14 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
             value={quickName}
             onChange={(e) => setQuickName(e.target.value)}
             placeholder="نام و نام خانوادگی پژوهشگر..."
-            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[14px] text-slate-900 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
           <input
             type="text"
             value={quickPhone}
             onChange={(e) => setQuickPhone(e.target.value)}
             placeholder="شماره تماس..."
-            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-mono tabular-nums text-slate-900 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[14px] font-mono tabular-nums text-slate-900 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
         </div>
         <input
@@ -1141,13 +1203,13 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
           value={quickTitle}
           onChange={(e) => setQuickTitle(e.target.value)}
           placeholder="عنوان پژوهش..."
-          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[14px] text-slate-900 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
         />
         <div className="grid grid-cols-2 gap-2">
           <select
             value={effectiveInstId}
             onChange={(e) => setQuickInstId(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-[14px] text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             {institutionOptions.map((o) => (
               <option key={o.id} value={o.id}>
@@ -1158,7 +1220,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
           <select
             value={effectiveResId}
             onChange={(e) => setQuickResId(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-[14px] text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             {researcherOptions.map((o) => (
               <option key={o.id} value={o.id}>
@@ -1170,7 +1232,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
         <button
           type="button"
           onClick={handleCommitQuickRow}
-          className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-accent py-2.5 text-xs font-semibold text-white cursor-pointer"
+          className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-accent py-2.5 text-[14px] font-semibold text-white cursor-pointer"
         >
           <Plus className="h-4 w-4" />
           <span>ثبت در پایین جدول</span>
