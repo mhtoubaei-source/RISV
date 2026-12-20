@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import {ColumnDataType, TableColumn} from '../types/research';
+import {useEscapeKey} from '../hooks/useEscapeKey';
 import {generateId} from '../utils/dateAndFormat';
 
 interface ColumnManagerModalProps {
@@ -43,6 +44,8 @@ export const ColumnManagerModal: React.FC<ColumnManagerModalProps> = ({
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+
+  useEscapeKey(onClose);
 
   const handleToggleVisible = (id: string) => {
     setList((prev) =>
@@ -128,7 +131,12 @@ export const ColumnManagerModal: React.FC<ColumnManagerModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="مدیریت کامل ستون‌های جدول"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+    >
       <div className="flex max-h-[88vh] w-full max-w-xl flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
@@ -143,6 +151,7 @@ export const ColumnManagerModal: React.FC<ColumnManagerModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            aria-label="بستن مدیریت ستون‌ها"
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer"
           >
             <X className="h-4 w-4" />

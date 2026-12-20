@@ -1,5 +1,6 @@
 import React, {useRef, useState} from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -28,6 +29,7 @@ import {
   generateId,
   toPersianDigits,
 } from '../utils/dateAndFormat';
+import {getFinancialSummary} from '../utils/finance';
 import {getOptionById, getTotalPaid, isDelayedRecord} from '../utils/storageAndFilters';
 import {AdvancedStatusCell} from './AdvancedStatusCell';
 
@@ -645,6 +647,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                       }
 
                       if (col.key === 'finance') {
+                        const finSummary = getFinancialSummary(rec, financeOptions);
                         return (
                           <td
                             key={col.id}
@@ -653,6 +656,7 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                             <button
                               type="button"
                               onClick={() => onOpenFinance(rec.id)}
+                              title={finSummary.statusMismatchWarning || 'مدیریت مالی و تراکنش‌ها'}
                               className="group/fin flex flex-col items-start gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-right transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700/70 cursor-pointer"
                             >
                               <span
@@ -664,10 +668,28 @@ export const ResearchTable: React.FC<ResearchTableProps> = ({
                               >
                                 <Wallet className="h-3.5 w-3.5 opacity-80" />
                                 <span>{finOpt?.label ?? 'بدون پرداخت'}</span>
+                                {finSummary.statusMismatchWarning && (
+                                  <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                                )}
                               </span>
                               <span className="text-[14px] font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
                                 {totalPaid > 0 ? formatCurrencyToman(totalPaid) : `${toPersianDigits(0)} تومان`}
                               </span>
+                              {finSummary.remainingAmount !== undefined && (
+                                <span
+                                  className={`text-[14px] tabular-nums ${
+                                    finSummary.overpaidAmount > 0
+                                      ? 'text-indigo-600 dark:text-indigo-400'
+                                      : finSummary.remainingAmount === 0
+                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                        : 'text-rose-600 dark:text-rose-400'
+                                  }`}
+                                >
+                                  {finSummary.overpaidAmount > 0
+                                    ? `مازاد: ${formatCurrencyToman(finSummary.overpaidAmount)}`
+                                    : `مانده: ${formatCurrencyToman(finSummary.remainingAmount)}`}
+                                </span>
+                              )}
                             </button>
                           </td>
                         );

@@ -1,13 +1,14 @@
-import React, {useEffect, useMemo, useState} from 'react';
-import {CheckCircle2, Info, X} from 'lucide-react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {AlertTriangle, CheckCircle2, Info, X} from 'lucide-react';
 import {ColumnManagerModal} from './components/ColumnManagerModal';
 import {FinanceModal} from './components/FinanceModal';
 import {HeaderBar} from './components/HeaderBar';
 import {HistoryModal} from './components/HistoryModal';
+import {ImportPreviewModal} from './components/ImportPreviewModal';
 import {NewResearchModal} from './components/NewResearchModal';
 import {NucleusProfileModal} from './components/NucleusProfileModal';
 import {NucleusTimelineModal} from './components/NucleusTimelineModal';
-import {OfflineIndicator} from './components/PWAInstallControls';
+import {OfflineIndicator, PWAUpdateBanner} from './components/PWAInstallControls';
 import {ResearchTable} from './components/ResearchTable';
 import {SettingsModal} from './components/SettingsModal';
 import {StatusOptionsModal} from './components/StatusOptionsModal';
@@ -17,13 +18,16 @@ import {
   THEME_SKINS,
   createInitialDatabase,
 } from './data/defaults';
+import {useEscapeKey} from './hooks/useEscapeKey';
 import {
   AppDatabase,
   AppSettings,
+  ImportPreviewResult,
   NucleusProfile,
   PaymentTransaction,
   QuickFilterType,
   ResearchRecord,
+  SaveStatus,
   SortConfig,
   StatusKind,
   StatusOption,
@@ -35,8 +39,15 @@ import {
   setActiveNumeralSystem,
   toPersianDigits,
 } from './utils/dateAndFormat';
-import {exportResearchToExcel, importResearchFromExcel} from './utils/excelHelper';
 import {
+  buildImportCommitResult,
+  exportResearchToExcel,
+  exportSectionToCsv,
+  parseExcelFileForPreview,
+} from './utils/excelHelper';
+import {
+  SaveDatabaseResult,
+  appendAuditLog,
   exportFullBackupJSON,
   filterRecords,
   getOptionById,
@@ -45,12 +56,15 @@ import {
   isMyActionRequired,
   isOpenFinanceRecord,
   isReadyForChair,
-  loadDatabase,
+  loadDatabaseWithStatus,
+  loadRecoverySnapshot,
   normalizeSettings,
   saveDatabase,
+  saveRecoverySnapshot,
   sortRecords,
   validateBackupJSON,
 } from './utils/storageAndFilters';
+import {compareDatabaseSnapshots} from './utils/validation';
 
 interface ToastMessage {
   id: string;
@@ -59,7 +73,24 @@ interface ToastMessage {
 }
 
 export default function App() {
-  const [db, setDb] = useState<AppDatabase>(() => loadDatabase());
+  const initialLoadRef = useRef<ReturnType<typeof loadDatabaseWithStatus> | null>(null);
+  if (initialLoadRef.current === null) {
+    initialLoadRef.current = loadDatabaseWithStatus();
+  }
+
+  const [db, setDb] = useState<AppDatabase>(() => initialLoadRef.current!.db);
+  const dbRef = useRef<AppDatabase>(db);
+  dbRef.current = db;
+
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [startupWarnings, setStartupWarnings] = useState<string[]>(
+    () => initialLoadRef.current!.warnings,
+  );
+  const [hasRecoverySnapshot, setHasRecoverySnapshot] = useState<boolean>(
+    () => loadRecoverySnapshot() !== null,
+  );
+
   const [activeFilter, setActiveFilter] = useState<QuickFilterType>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortConfig, setSortConfig] = useState<SortConfig | null>(null);
@@ -71,6 +102,7 @@ export default function App() {
   const [showTimelineModal, setShowTimelineModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [importPreview, setImportPreview] = useState<ImportPreviewResult | null>(null);
   const [optionsModalContext, setOptionsModalContext] = useState<{
     kind: StatusKind;
     recordId?: string;
@@ -80,6 +112,10 @@ export default function App() {
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEscapeKey(() => setShowClearConfirm(false), showClearConfirm);
+  useEscapeKey(() => setDeleteConfirmId(null), Boolean(deleteConfirmId));
 
   const settings = useMemo(() => normalizeSettings(db.settings), [db.settings]);
 
@@ -88,23 +124,71 @@ export default function App() {
 
   const showToast = (text: string, tone: ToastMessage['tone'] = 'success') => {
     const id = generateId('toast');
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
     setToast({id, text, tone});
-    setTimeout(() => {
+    toastTimerRef.current = window.setTimeout(() => {
       setToast((prev) => (prev?.id === id ? null : prev));
-    }, 3800);
-  };
-
-  const commitDbUpdate = (updater: (prev: AppDatabase) => AppDatabase) => {
-    setDb((prev) => {
-      const next = updater(prev);
-      saveDatabase(next);
-      return next;
-    });
+    }, 4500);
   };
 
   useEffect(() => {
-    saveDatabase(db);
-  }, [db]);
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  /**
+   * Single transactional persistence gateway:
+   * - Writes synchronously to localStorage BEFORE reporting success
+   * - Never swallows write failures or quota errors
+   * - Preserves previous committed state when storage rejects a write
+   */
+  const commitDbUpdate = (
+    updater: (prev: AppDatabase) => AppDatabase,
+    opts?: {successToast?: string; toastTone?: ToastMessage['tone']},
+  ): SaveDatabaseResult => {
+    const prev = dbRef.current;
+    const next = updater(prev);
+    if (next === prev) {
+      return {ok: true, savedAt: prev.lastSavedAt};
+    }
+    setSaveStatus('saving');
+    const result = saveDatabase(next);
+    if (!result.ok) {
+      setSaveStatus('error');
+      setSaveError(result.error || 'خطا در ذخیره‌سازی اطلاعات در مرورگر.');
+      showToast(
+        result.error || 'ذخیره‌سازی اطلاعات انجام نشد؛ لطفاً فضای مرورگر را بررسی کنید.',
+        'error',
+      );
+      return result;
+    }
+
+    const committed: AppDatabase = {
+      ...next,
+      lastSavedAt: result.savedAt,
+    };
+    dbRef.current = committed;
+    setDb(committed);
+    setSaveStatus('saved');
+    setSaveError(null);
+    if (opts?.successToast) {
+      showToast(opts.successToast, opts.toastTone ?? 'success');
+    }
+    return result;
+  };
+
+  const createSafetySnapshot = (reason: string) => {
+    const saved = saveRecoverySnapshot(dbRef.current, reason);
+    if (saved) {
+      setHasRecoverySnapshot(true);
+    }
+    return saved;
+  };
 
   // Apply theme mode, skin accent CSS variables, font family, and base font size
   useEffect(() => {
@@ -237,48 +321,118 @@ export default function App() {
   );
 
   const handleUpdateSettings = (nextSettings: AppSettings) => {
-    setDb((prev) => ({
+    const normalized = normalizeSettings(nextSettings);
+    commitDbUpdate((prev) => ({
       ...prev,
-      settings: nextSettings,
+      settings: normalized,
+      auditLogs: appendAuditLog(
+        prev.auditLogs,
+        'settings_change',
+        'به‌روزرسانی تنظیمات ظاهری و عمومی سامانه',
+      ),
     }));
   };
 
   const handleResetSampleData = () => {
+    createSafetySnapshot('پیش از بازنشانی به داده‌های نمونه');
     const initial = createInitialDatabase();
-    setDb({
-      ...initial,
-      settings: DEFAULT_SETTINGS,
-    });
-    setActiveFilter('all');
-    setSearchQuery('');
-    setShowSettingsModal(false);
-    showToast('سامانه به داده‌ها و تنظیمات اولیه بازنشانی شد.', 'info');
+    const res = commitDbUpdate(
+      (prev) => ({
+        ...initial,
+        settings: DEFAULT_SETTINGS,
+        auditLogs: appendAuditLog(
+          prev.auditLogs,
+          'reset_sample',
+          'بازنشانی سامانه به داده‌های نمونه اولیه',
+        ),
+      }),
+      {successToast: 'سامانه به داده‌ها و تنظیمات اولیه بازنشانی شد.', toastTone: 'info'},
+    );
+    if (res.ok) {
+      setActiveFilter('all');
+      setSearchQuery('');
+      setShowSettingsModal(false);
+    }
   };
 
   const handleClearAllTables = () => {
-    setDb((prev) => ({
-      ...prev,
-      records: [],
-      nuclei: prev.nuclei.map((n) => ({
-        ...n,
-        members: [],
-        reports: [],
-      })),
+    createSafetySnapshot('پیش از پاکسازی کامل جدول‌ها');
+    const res = commitDbUpdate(
+      (prev) => ({
+        ...prev,
+        records: [],
+        nuclei: prev.nuclei.map((n) => ({
+          ...n,
+          members: [],
+          reports: [],
+        })),
+        auditLogs: appendAuditLog(
+          prev.auditLogs,
+          'clear_tables',
+          'پاکسازی کامل جدول‌ها و شروع ورود اطلاعات از نو',
+          `تعداد رکوردهای قبلی: ${prev.records.length}`,
+        ),
+      }),
+      {
+        successToast:
+          'تمام جدول‌ها پاکسازی شد. نسخه قبلی برای بازگشت اضطراری در پشتیبان خودکار ذخیره شد.',
+        toastTone: 'info',
+      },
+    );
+    if (res.ok) {
+      setActiveFilter('all');
+      setSearchQuery('');
+      setShowClearConfirm(false);
+      setShowSettingsModal(false);
+    }
+  };
+
+  const handleRestoreRecovery = () => {
+    const snapshot = loadRecoverySnapshot();
+    if (!snapshot) {
+      showToast('نسخه پشتیبان خودکاری برای بازگردانی یافت نشد.', 'info');
+      setHasRecoverySnapshot(false);
+      return;
+    }
+    const comparison = compareDatabaseSnapshots(dbRef.current, snapshot.db);
+    createSafetySnapshot('پیش از بازگردانی پشتیبان خودکار');
+    const res = commitDbUpdate((prev) => ({
+      ...snapshot.db,
+      auditLogs: appendAuditLog(
+        prev.auditLogs,
+        'recovery_restore',
+        'بازگردانی از آخرین پشتیبان خودکار ایمن',
+        `${snapshot.reason} | پرونده‌ها: ${comparison.after.records}`,
+      ),
     }));
-    setActiveFilter('all');
-    setSearchQuery('');
-    setShowClearConfirm(false);
-    setShowSettingsModal(false);
-    showToast('تمام جدول‌ها پاکسازی شد و آماده ورود اطلاعات جدید است.', 'info');
+    if (res.ok) {
+      showToast(
+        `بازگردانی انجام شد (${toPersianDigits(comparison.after.records)} پرونده، ${toPersianDigits(comparison.after.payments)} تراکنش).`,
+        'success',
+      );
+    }
   };
 
   // Handlers for Research Records
   const handleAddRecord = (newRecord: ResearchRecord) => {
-    setDb((prev) => ({
-      ...prev,
-      records: [newRecord, ...prev.records],
-    }));
-    showToast(`پژوهش «${newRecord.fullName}» با موفقیت ثبت شد.`);
+    const now = new Date().toISOString();
+    const recordToSave: ResearchRecord = {
+      ...newRecord,
+      updatedAt: newRecord.updatedAt ?? now,
+    };
+    commitDbUpdate(
+      (prev) => ({
+        ...prev,
+        records: [recordToSave, ...prev.records],
+        auditLogs: appendAuditLog(
+          prev.auditLogs,
+          'create_record',
+          `ثبت پژوهش جدید: ${recordToSave.fullName}`,
+          recordToSave.title,
+        ),
+      }),
+      {successToast: `پژوهش «${recordToSave.fullName}» با موفقیت ثبت شد.`},
+    );
   };
 
   const handleUpdateField = (
@@ -292,28 +446,32 @@ export default function App() {
       title: 'عنوان پژوهش',
       notes: 'توضیحات',
     };
-    setDb((prev) => ({
-      ...prev,
-      records: prev.records.map((rec) => {
+    const now = new Date().toISOString();
+    commitDbUpdate((prev) => {
+      let changed = false;
+      const records = prev.records.map((rec) => {
         if (rec.id !== recordId) return rec;
-        const oldVal = rec[field] || '—';
-        if (oldVal === value) return rec;
+        const rawOld = rec[field] ?? '';
+        if (rawOld === value) return rec;
+        changed = true;
         return {
           ...rec,
           [field]: value,
+          updatedAt: now,
           history: [
             ...rec.history,
             {
               id: generateId('h'),
-              timestamp: new Date().toISOString(),
+              timestamp: now,
               fieldLabel: `ویرایش ${labels[field]}`,
-              previousValue: oldVal,
+              previousValue: rawOld || '—',
               newValue: value || '—',
             },
           ],
         };
-      }),
-    }));
+      });
+      return changed ? {...prev, records} : prev;
+    });
   };
 
   const handleUpdateCustomField = (
@@ -321,19 +479,37 @@ export default function App() {
     columnKey: string,
     value: string,
   ) => {
-    setDb((prev) => ({
-      ...prev,
-      records: prev.records.map((rec) => {
+    const now = new Date().toISOString();
+    commitDbUpdate((prev) => {
+      let changed = false;
+      const colLabel =
+        prev.columns.find((c) => c.key === columnKey)?.label ?? 'ستون سفارشی';
+      const records = prev.records.map((rec) => {
         if (rec.id !== recordId) return rec;
+        const rawOld = rec.customFields[columnKey] ?? '';
+        if (rawOld === value) return rec;
+        changed = true;
         return {
           ...rec,
+          updatedAt: now,
           customFields: {
             ...rec.customFields,
             [columnKey]: value,
           },
+          history: [
+            ...rec.history,
+            {
+              id: generateId('h'),
+              timestamp: now,
+              fieldLabel: `ویرایش ${colLabel}`,
+              previousValue: rawOld || '—',
+              newValue: value || '—',
+            },
+          ],
         };
-      }),
-    }));
+      });
+      return changed ? {...prev, records} : prev;
+    });
   };
 
   const handleChangeStatus = (
@@ -342,21 +518,23 @@ export default function App() {
     newStatusId: string,
   ) => {
     const now = new Date().toISOString();
-    setDb((prev) => ({
-      ...prev,
-      records: prev.records.map((rec) => {
+    commitDbUpdate((prev) => {
+      let changed = false;
+      const records = prev.records.map((rec) => {
         if (rec.id !== recordId) return rec;
         const options =
           kind === 'institution' ? prev.institutionOptions : prev.researcherOptions;
         const currentId =
           kind === 'institution' ? rec.institutionStatusId : rec.researcherStatusId;
         if (currentId === newStatusId) return rec;
+        changed = true;
 
         const prevLabel = getOptionById(options, currentId)?.label ?? 'نامشخص';
         const nextLabel = getOptionById(options, newStatusId)?.label ?? 'نامشخص';
 
         return {
           ...rec,
+          updatedAt: now,
           ...(kind === 'institution'
             ? {
                 institutionStatusId: newStatusId,
@@ -377,8 +555,9 @@ export default function App() {
             },
           ],
         };
-      }),
-    }));
+      });
+      return changed ? {...prev, records} : prev;
+    });
   };
 
   const handleUpdateAssignees = (
@@ -387,18 +566,20 @@ export default function App() {
     assignees: string[],
   ) => {
     const now = new Date().toISOString();
-    setDb((prev) => ({
-      ...prev,
-      records: prev.records.map((rec) => {
+    commitDbUpdate((prev) => {
+      let changed = false;
+      const records = prev.records.map((rec) => {
         if (rec.id !== recordId) return rec;
         const oldList =
           kind === 'institution' ? rec.institutionAssignees : rec.researcherAssignees;
         const prevText = oldList.length > 0 ? oldList.join('، ') : 'بدون نام';
         const nextText = assignees.length > 0 ? assignees.join('، ') : 'بدون نام';
         if (prevText === nextText) return rec;
+        changed = true;
 
         return {
           ...rec,
+          updatedAt: now,
           ...(kind === 'institution'
             ? {institutionAssignees: assignees}
             : {researcherAssignees: assignees}),
@@ -416,18 +597,22 @@ export default function App() {
             },
           ],
         };
-      }),
-    }));
+      });
+      return changed ? {...prev, records} : prev;
+    });
   };
 
   const handleAddManualHistory = (recordId: string, note: string) => {
+    const trimmed = note.trim();
+    if (!trimmed) return;
     const now = new Date().toISOString();
-    setDb((prev) => ({
+    commitDbUpdate((prev) => ({
       ...prev,
       records: prev.records.map((rec) => {
         if (rec.id !== recordId) return rec;
         return {
           ...rec,
+          updatedAt: now,
           history: [
             ...rec.history,
             {
@@ -435,7 +620,7 @@ export default function App() {
               timestamp: now,
               fieldLabel: 'یادداشت پیگیری',
               previousValue: 'ثبت دستی',
-              newValue: note,
+              newValue: trimmed,
             },
           ],
         };
@@ -446,15 +631,17 @@ export default function App() {
   // Financial Handlers
   const handleChangeFinancialStatus = (recordId: string, statusId: string) => {
     const now = new Date().toISOString();
-    setDb((prev) => ({
-      ...prev,
-      records: prev.records.map((rec) => {
+    commitDbUpdate((prev) => {
+      let changed = false;
+      const records = prev.records.map((rec) => {
         if (rec.id !== recordId || rec.financialStatusId === statusId) return rec;
+        changed = true;
         const prevLabel =
           getOptionById(prev.financeOptions, rec.financialStatusId)?.label ?? 'نامشخص';
         const nextLabel = getOptionById(prev.financeOptions, statusId)?.label ?? 'نامشخص';
         return {
           ...rec,
+          updatedAt: now,
           financialStatusId: statusId,
           history: [
             ...rec.history,
@@ -467,51 +654,141 @@ export default function App() {
             },
           ],
         };
-      }),
-    }));
+      });
+      return changed ? {...prev, records} : prev;
+    });
+  };
+
+  const handleUpdateApprovedBudget = (recordId: string, budget?: number) => {
+    const now = new Date().toISOString();
+    commitDbUpdate(
+      (prev) => {
+        let changed = false;
+        const records = prev.records.map((rec) => {
+          if (rec.id !== recordId) return rec;
+          if (rec.approvedBudget === budget) return rec;
+          changed = true;
+          const prevDisplay =
+            rec.approvedBudget !== undefined
+              ? formatCurrencyToman(rec.approvedBudget)
+              : 'تعیین نشده';
+          const nextDisplay =
+            budget !== undefined ? formatCurrencyToman(budget) : 'تعیین نشده';
+          return {
+            ...rec,
+            updatedAt: now,
+            approvedBudget: budget,
+            history: [
+              ...rec.history,
+              {
+                id: generateId('h'),
+                timestamp: now,
+                fieldLabel: 'ویرایش مبلغ مصوب مالی',
+                previousValue: prevDisplay,
+                newValue: nextDisplay,
+              },
+            ],
+          };
+        });
+        return changed ? {...prev, records} : prev;
+      },
+      {successToast: 'مبلغ مصوب مالی ذخیره شد.'},
+    );
   };
 
   const handleAddPayment = (recordId: string, payment: PaymentTransaction) => {
     const now = new Date().toISOString();
-    setDb((prev) => ({
-      ...prev,
-      records: prev.records.map((rec) => {
-        if (rec.id !== recordId) return rec;
-        const nextPayments = [...rec.payments, payment];
-        const nextStatusId =
-          rec.financialStatusId === 'fin_unpaid' ? 'fin_partial' : rec.financialStatusId;
-        return {
-          ...rec,
-          financialStatusId: nextStatusId,
-          payments: nextPayments,
-          history: [
-            ...rec.history,
-            {
-              id: generateId('h'),
-              timestamp: now,
-              fieldLabel: 'ثبت تراکنش مالی',
-              previousValue: payment.paidTo,
-              newValue: formatCurrencyToman(payment.amount),
-              detail: payment.description,
-            },
-          ],
-        };
+    commitDbUpdate(
+      (prev) => ({
+        ...prev,
+        records: prev.records.map((rec) => {
+          if (rec.id !== recordId) return rec;
+          return {
+            ...rec,
+            updatedAt: now,
+            // Do NOT blindly force status to settled/partial — user chooses status explicitly;
+            // getFinancialSummary flags any mismatch between status label and payments clearly.
+            payments: [...rec.payments, payment],
+            history: [
+              ...rec.history,
+              {
+                id: generateId('h'),
+                timestamp: now,
+                fieldLabel: 'ثبت تراکنش مالی',
+                previousValue: payment.paidTo,
+                newValue: formatCurrencyToman(payment.amount),
+                detail: payment.description,
+              },
+            ],
+          };
+        }),
       }),
-    }));
-    showToast('تراکنش مالی با موفقیت ثبت شد.');
+      {successToast: 'تراکنش مالی با موفقیت ثبت شد.'},
+    );
+  };
+
+  const handleUpdatePayment = (recordId: string, updatedPayment: PaymentTransaction) => {
+    const now = new Date().toISOString();
+    commitDbUpdate(
+      (prev) => ({
+        ...prev,
+        records: prev.records.map((rec) => {
+          if (rec.id !== recordId) return rec;
+          const previous = rec.payments.find((p) => p.id === updatedPayment.id);
+          if (!previous) return rec;
+          return {
+            ...rec,
+            updatedAt: now,
+            payments: rec.payments.map((p) =>
+              p.id === updatedPayment.id ? {...updatedPayment, updatedAt: now} : p,
+            ),
+            history: [
+              ...rec.history,
+              {
+                id: generateId('h'),
+                timestamp: now,
+                fieldLabel: 'ویرایش تراکنش مالی',
+                previousValue: `${formatCurrencyToman(previous.amount)} (${previous.paidTo})`,
+                newValue: `${formatCurrencyToman(updatedPayment.amount)} (${updatedPayment.paidTo})`,
+                detail: updatedPayment.description,
+              },
+            ],
+          };
+        }),
+      }),
+      {successToast: 'تراکنش مالی ویرایش و در تاریخچه ثبت شد.'},
+    );
   };
 
   const handleDeletePayment = (recordId: string, paymentId: string) => {
-    setDb((prev) => ({
-      ...prev,
-      records: prev.records.map((rec) => {
-        if (rec.id !== recordId) return rec;
-        return {
-          ...rec,
-          payments: rec.payments.filter((p) => p.id !== paymentId),
-        };
+    const now = new Date().toISOString();
+    commitDbUpdate(
+      (prev) => ({
+        ...prev,
+        records: prev.records.map((rec) => {
+          if (rec.id !== recordId) return rec;
+          const target = rec.payments.find((p) => p.id === paymentId);
+          if (!target) return rec;
+          return {
+            ...rec,
+            updatedAt: now,
+            payments: rec.payments.filter((p) => p.id !== paymentId),
+            history: [
+              ...rec.history,
+              {
+                id: generateId('h'),
+                timestamp: now,
+                fieldLabel: 'حذف تراکنش مالی',
+                previousValue: `${formatCurrencyToman(target.amount)} (${target.paidTo})`,
+                newValue: 'حذف‌شده',
+                detail: target.description,
+              },
+            ],
+          };
+        }),
       }),
-    }));
+      {successToast: 'تراکنش مالی حذف و در تاریخچه پرونده ثبت شد.', toastTone: 'info'},
+    );
   };
 
   // Status Options Management (Single Source of Truth + Immediate LocalStorage Persistence)
@@ -527,10 +804,10 @@ export default function App() {
 
     const currentList =
       kind === 'institution'
-        ? db.institutionOptions
+        ? dbRef.current.institutionOptions
         : kind === 'researcher'
-          ? db.researcherOptions
-          : db.financeOptions;
+          ? dbRef.current.researcherOptions
+          : dbRef.current.financeOptions;
 
     const existingSameLabel = currentList.find((o) => o.label.trim() === trimmed);
     if (existingSameLabel) {
@@ -556,7 +833,7 @@ export default function App() {
 
     const now = new Date().toISOString();
 
-    commitDbUpdate((prev) => {
+    const saveRes = commitDbUpdate((prev) => {
       const baseOptions =
         kind === 'institution'
           ? prev.institutionOptions
@@ -564,7 +841,6 @@ export default function App() {
             ? prev.researcherOptions
             : prev.financeOptions;
 
-      // Guard against concurrent duplicate inside updater
       if (baseOptions.some((o) => o.label.trim() === trimmed)) {
         return prev;
       }
@@ -579,6 +855,7 @@ export default function App() {
                 getOptionById(prev.institutionOptions, rec.institutionStatusId)?.label ?? 'نامشخص';
               return {
                 ...rec,
+                updatedAt: now,
                 institutionStatusId: newOption.id,
                 institutionStatusChangedAt: now,
                 history: [
@@ -598,6 +875,7 @@ export default function App() {
                 getOptionById(prev.researcherOptions, rec.researcherStatusId)?.label ?? 'نامشخص';
               return {
                 ...rec,
+                updatedAt: now,
                 researcherStatusId: newOption.id,
                 researcherStatusChangedAt: now,
                 history: [
@@ -616,6 +894,7 @@ export default function App() {
               getOptionById(prev.financeOptions, rec.financialStatusId)?.label ?? 'نامشخص';
             return {
               ...rec,
+              updatedAt: now,
               financialStatusId: newOption.id,
               history: [
                 ...rec.history,
@@ -634,11 +913,20 @@ export default function App() {
       return {
         ...prev,
         records: nextRecords,
+        auditLogs: appendAuditLog(
+          prev.auditLogs,
+          'status_options_change',
+          `افزودن گزینه وضعیت جدید (${kind}): ${newOption.label}`,
+        ),
         ...(kind === 'institution' ? {institutionOptions: nextOptions} : {}),
         ...(kind === 'researcher' ? {researcherOptions: nextOptions} : {}),
         ...(kind === 'finance' ? {financeOptions: nextOptions} : {}),
       };
     });
+
+    if (!saveRes.ok) {
+      return {ok: false, message: saveRes.error || 'خطا در ذخیره‌سازی گزینه جدید.'};
+    }
 
     showToast(`گزینه «${trimmed}» اضافه و در سامانه ذخیره شد.`);
     return {ok: true, option: newOption};
@@ -672,7 +960,7 @@ export default function App() {
     const fallbackId = sanitized[0].id;
     const validIds = new Set(sanitized.map((o) => o.id));
 
-    commitDbUpdate((prev) => {
+    const saveRes = commitDbUpdate((prev) => {
       const updatedRecords = prev.records.map((rec) => {
         if (kind === 'institution' && !validIds.has(rec.institutionStatusId)) {
           return {...rec, institutionStatusId: fallbackId};
@@ -689,98 +977,207 @@ export default function App() {
       return {
         ...prev,
         records: updatedRecords,
+        auditLogs: appendAuditLog(
+          prev.auditLogs,
+          'status_options_change',
+          `به‌روزرسانی فهرست گزینه‌های وضعیت (${kind})`,
+        ),
         ...(kind === 'institution' ? {institutionOptions: sanitized} : {}),
         ...(kind === 'researcher' ? {researcherOptions: sanitized} : {}),
         ...(kind === 'finance' ? {financeOptions: sanitized} : {}),
       };
     });
 
-    if (!opts?.silent) {
+    if (saveRes.ok && !opts?.silent) {
       showToast('گزینه‌ها و رنگ‌بندی با موفقیت در کل جدول ذخیره و به‌روزرسانی شد.');
     }
   };
 
   // Column Management
   const handleSaveColumns = (updatedColumns: TableColumn[]) => {
-    setDb((prev) => ({
-      ...prev,
-      columns: updatedColumns,
-    }));
-    if (sortConfig) {
+    const saveRes = commitDbUpdate(
+      (prev) => ({
+        ...prev,
+        columns: updatedColumns,
+        auditLogs: appendAuditLog(
+          prev.auditLogs,
+          'columns_change',
+          'تغییر چیدمان یا ساختار ستون‌های جدول',
+          `تعداد ستون‌ها: ${updatedColumns.length}`,
+        ),
+      }),
+      {successToast: 'چیدمان ستون‌های جدول ذخیره شد.'},
+    );
+    if (saveRes.ok && sortConfig) {
       const stillVisible = updatedColumns.some(
         (c) => c.key === sortConfig.columnKey && c.visible,
       );
       if (!stillVisible) setSortConfig(null);
     }
-    showToast('چیدمان ستون‌های جدول ذخیره شد.');
   };
 
   // Nucleus Management
   const handleSaveNucleus = (updated: NucleusProfile) => {
-    setDb((prev) => ({
-      ...prev,
-      nuclei: prev.nuclei.map((n) => (n.id === updated.id ? updated : n)),
-    }));
-    showToast('اطلاعات هسته علمی ذخیره شد.');
+    commitDbUpdate(
+      (prev) => ({
+        ...prev,
+        nuclei: prev.nuclei.map((n) => (n.id === updated.id ? updated : n)),
+        auditLogs: appendAuditLog(
+          prev.auditLogs,
+          'nucleus_change',
+          `ویرایش مشخصات هسته علمی: ${updated.name}`,
+        ),
+      }),
+      {successToast: 'اطلاعات هسته علمی ذخیره شد.'},
+    );
   };
 
   const handleCreateNucleus = (created: NucleusProfile) => {
-    setDb((prev) => ({
-      ...prev,
-      nuclei: [...prev.nuclei, created],
-      activeNucleusId: created.id,
-    }));
-    showToast('هسته علمی جدید ایجاد شد.');
+    commitDbUpdate(
+      (prev) => ({
+        ...prev,
+        nuclei: [...prev.nuclei, created],
+        activeNucleusId: created.id,
+        auditLogs: appendAuditLog(
+          prev.auditLogs,
+          'nucleus_change',
+          `ایجاد هسته علمی جدید: ${created.name}`,
+        ),
+      }),
+      {successToast: 'هسته علمی جدید ایجاد شد.'},
+    );
   };
 
   const handleSetNucleusStage = (stageId: string) => {
-    setDb((prev) => ({
-      ...prev,
-      nuclei: prev.nuclei.map((n) =>
-        n.id === activeNucleus.id ? {...n, currentStageId: stageId} : n,
-      ),
-    }));
-    showToast('مرحله فعلی هسته در تایم‌لاین به‌روزرسانی شد.');
-  };
-
-  // Excel & JSON Import/Export
-  const handleExportExcel = () => {
-    exportResearchToExcel(db, sortedRecords);
-    showToast('فایل اکسل با ساختار ستون‌های جدول آماده و دانلود شد.');
-  };
-
-  const handleImportExcel = async (file: File) => {
-    try {
-      const result = await importResearchFromExcel(file, db);
-      setDb((prev) => ({
+    commitDbUpdate(
+      (prev) => ({
         ...prev,
-        records: [...result.importedRecords, ...prev.records],
-        institutionOptions: [...prev.institutionOptions, ...result.addedInstitutionOptions],
-        researcherOptions: [...prev.researcherOptions, ...result.addedResearcherOptions],
-        columns: [...prev.columns, ...result.addedColumns],
-      }));
-      showToast(
-        `${toPersianDigits(result.importedRecords.length)} پژوهش با موفقیت از فایل اکسل/CSV وارد شد.`,
-      );
+        nuclei: prev.nuclei.map((n) =>
+          n.id === activeNucleus.id ? {...n, currentStageId: stageId} : n,
+        ),
+        auditLogs: appendAuditLog(
+          prev.auditLogs,
+          'nucleus_change',
+          `تغییر مرحله سیر کلی هسته ${activeNucleus.name}`,
+          stageId,
+        ),
+      }),
+      {successToast: 'مرحله فعلی هسته در تایم‌لاین به‌روزرسانی شد.'},
+    );
+  };
+
+  // Excel, CSV & JSON Import/Export
+  const handleExportExcel = () => {
+    try {
+      exportResearchToExcel(db, sortedRecords);
+      showToast('فایل اکسل چندشیته (پژوهش‌ها، پرداخت‌ها و تاریخچه) دانلود شد.');
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : 'خطا در خواندن فایل اکسل.',
+        err instanceof Error ? err.message : 'خطا در تولید فایل اکسل.',
         'error',
       );
     }
   };
 
+  const handleExportCsv = (section: 'records' | 'payments' | 'history') => {
+    try {
+      exportSectionToCsv(section, db, sortedRecords);
+      const labels = {
+        records: 'پژوهش‌ها',
+        payments: 'پرداخت‌ها',
+        history: 'تاریخچه تغییرات',
+      };
+      showToast(`خروجی CSV بخش «${labels[section]}» با رمزگذاری استاندارد UTF-8 دانلود شد.`);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'داده‌ای برای خروجی CSV وجود ندارد.',
+        'info',
+      );
+    }
+  };
+
+  const handleSelectImportExcelFile = async (file: File) => {
+    try {
+      const preview = await parseExcelFileForPreview(file, dbRef.current);
+      setImportPreview(preview);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'خطا در خواندن فایل اکسل/CSV.',
+        'error',
+      );
+    }
+  };
+
+  const handleConfirmImportExcel = (includeDuplicates: boolean) => {
+    if (!importPreview) return;
+    createSafetySnapshot(`پیش از ورود فایل اکسل ${importPreview.fileName}`);
+    const delta = buildImportCommitResult(importPreview, dbRef.current, {includeDuplicates});
+    if (delta.recordsToAdd.length === 0) {
+      setImportPreview(null);
+      showToast('هیچ ردیف جدیدی برای ثبت وجود نداشت.', 'info');
+      return;
+    }
+
+    const res = commitDbUpdate((prev) => ({
+      ...prev,
+      records: [...delta.recordsToAdd, ...prev.records],
+      institutionOptions: [...prev.institutionOptions, ...delta.addedInstitutionOptions],
+      researcherOptions: [...prev.researcherOptions, ...delta.addedResearcherOptions],
+      columns: [...prev.columns, ...delta.addedColumns],
+      auditLogs: appendAuditLog(
+        prev.auditLogs,
+        'import_excel',
+        `ورود ${delta.recordsToAdd.length} پژوهش از فایل ${importPreview.fileName}`,
+        includeDuplicates ? 'شامل ردیف‌های تکراری' : 'بدون ردیف‌های تکراری',
+      ),
+    }));
+
+    if (res.ok) {
+      showToast(
+        `${toPersianDigits(delta.recordsToAdd.length)} پژوهش با موفقیت از «${importPreview.fileName}» وارد شد (رکوردهای قبلی دست‌نخورده ماندند).`,
+      );
+      setImportPreview(null);
+    }
+  };
+
   const handleExportJSON = () => {
-    exportFullBackupJSON(db);
-    showToast('فایل پشتیبان کامل (JSON) با موفقیت ذخیره شد.');
+    try {
+      exportFullBackupJSON(db);
+      showToast('فایل پشتیبان کامل (JSON) با موفقیت ذخیره شد.');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'خطا در دریافت فایل پشتیبان.',
+        'error',
+      );
+    }
   };
 
   const handleImportJSON = async (file: File) => {
     try {
       const text = await file.text();
       const restored = validateBackupJSON(text);
-      setDb(restored);
-      showToast('تمامی اطلاعات و تنظیمات از فایل پشتیبان بازیابی شد.');
+      const comparison = compareDatabaseSnapshots(dbRef.current, restored);
+      createSafetySnapshot(`پیش از بازیابی فایل JSON (${file.name})`);
+
+      const res = commitDbUpdate((prev) => ({
+        ...restored,
+        auditLogs: appendAuditLog(
+          prev.auditLogs,
+          'import_backup',
+          `بازیابی اطلاعات از فایل پشتیبان ${file.name}`,
+          `پرونده: ${comparison.before.records} → ${comparison.after.records} | تراکنش: ${comparison.before.payments} → ${comparison.after.payments}`,
+        ),
+      }));
+
+      if (res.ok) {
+        const suffix = comparison.warnings.length > 0
+          ? ' (توجه: نسخه قبلی در پشتیبان خودکار ذخیره شد.)'
+          : '';
+        showToast(
+          `بازیابی انجام شد: ${toPersianDigits(comparison.after.records)} پرونده و ${toPersianDigits(comparison.after.payments)} تراکنش.${suffix}`,
+          comparison.warnings.length > 0 ? 'info' : 'success',
+        );
+      }
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'فایل پشتیبان نامعتبر است.',
@@ -791,12 +1188,23 @@ export default function App() {
 
   const handleConfirmDelete = () => {
     if (!deleteConfirmId) return;
-    setDb((prev) => ({
-      ...prev,
-      records: prev.records.filter((r) => r.id !== deleteConfirmId),
-    }));
-    setDeleteConfirmId(null);
-    showToast('ردیف پژوهش حذف شد.', 'info');
+    const target = dbRef.current.records.find((r) => r.id === deleteConfirmId);
+    const res = commitDbUpdate(
+      (prev) => ({
+        ...prev,
+        records: prev.records.filter((r) => r.id !== deleteConfirmId),
+        auditLogs: appendAuditLog(
+          prev.auditLogs,
+          'delete_record',
+          `حذف پرونده پژوهش: ${target?.fullName ?? deleteConfirmId}`,
+          target?.title,
+        ),
+      }),
+      {successToast: 'ردیف پژوهش حذف شد.', toastTone: 'info'},
+    );
+    if (res.ok) {
+      setDeleteConfirmId(null);
+    }
   };
 
   const recordToDelete = db.records.find((r) => r.id === deleteConfirmId);
@@ -805,6 +1213,10 @@ export default function App() {
     <div className="min-h-screen md:h-dvh md:overflow-y-auto bg-[#F8FAFC] text-slate-900 dark:bg-[#0B1120] dark:text-slate-100 flex flex-col">
       <HeaderBar
         activeNucleusName={activeNucleus?.name ?? 'هسته علمی'}
+        saveStatus={saveStatus}
+        saveError={saveError}
+        hasRecoverySnapshot={hasRecoverySnapshot}
+        onRestoreRecovery={handleRestoreRecovery}
         onOpenNucleusModal={() => setShowNucleusModal(true)}
         onOpenTimelineModal={() => setShowTimelineModal(true)}
         onOpenSettingsModal={() => setShowSettingsModal(true)}
@@ -814,6 +1226,31 @@ export default function App() {
       />
 
       <main className="flex w-full flex-1 min-h-0 flex-col gap-3 px-3 py-2.5 sm:px-5 sm:py-3">
+        {/* Startup Data Integrity / Recovery Notice */}
+        {startupWarnings.length > 0 && (
+          <div
+            role="alert"
+            className="flex items-start justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <div className="space-y-0.5">
+                {startupWarnings.map((w, i) => (
+                  <p key={i}>{w}</p>
+                ))}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStartupWarnings([])}
+              aria-label="بستن هشدار"
+              className="rounded p-0.5 text-amber-700 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-900/60 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
         <TopDashboardBar
           counts={counts}
           activeFilter={activeFilter}
@@ -822,7 +1259,8 @@ export default function App() {
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           onExportExcel={handleExportExcel}
-          onImportExcel={handleImportExcel}
+          onExportCsv={handleExportCsv}
+          onImportExcel={handleSelectImportExcelFile}
           onOpenColumnManager={() => setShowColumnManager(true)}
           onRequestClearTables={() => setShowClearConfirm(true)}
         />
@@ -869,6 +1307,14 @@ export default function App() {
           financeOptions={db.financeOptions}
           onClose={() => setShowNewModal(false)}
           onCreate={handleAddRecord}
+        />
+      )}
+
+      {importPreview && (
+        <ImportPreviewModal
+          preview={importPreview}
+          onCancel={() => setImportPreview(null)}
+          onConfirm={handleConfirmImportExcel}
         />
       )}
 
@@ -924,7 +1370,9 @@ export default function App() {
           financeOptions={db.financeOptions}
           onClose={() => setFinanceRecordId(null)}
           onChangeFinancialStatus={handleChangeFinancialStatus}
+          onUpdateApprovedBudget={handleUpdateApprovedBudget}
           onAddPayment={handleAddPayment}
+          onUpdatePayment={handleUpdatePayment}
           onDeletePayment={handleDeletePayment}
           onOpenFinanceOptions={() =>
             setOptionsModalContext({kind: 'finance', recordId: financeRecord.id})
@@ -938,7 +1386,7 @@ export default function App() {
           activeNucleusId={db.activeNucleusId}
           onClose={() => setShowNucleusModal(false)}
           onSelectActiveNucleus={(id) =>
-            setDb((prev) => ({...prev, activeNucleusId: id}))
+            commitDbUpdate((prev) => ({...prev, activeNucleusId: id}))
           }
           onSaveNucleus={handleSaveNucleus}
           onCreateNucleus={handleCreateNucleus}
@@ -965,13 +1413,18 @@ export default function App() {
 
       {/* Clear All Tables Confirmation Modal */}
       {showClearConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="پاکسازی کامل جدول‌ها"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+        >
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
               پاکسازی کامل جدول‌ها و شروع از صفر
             </h3>
             <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              با تایید این گزینه، تمام ردیف‌های فعلی جدول پژوهش، لیست اعضای هسته و گزارش‌های نمونه پاک می‌شوند تا بتوانید اطلاعات واقعی خود را از ابتدا وارد کنید (ستون‌ها، گزینه‌های وضعیت و تنظیمات ظاهری حفظ می‌شوند).
+              با تایید این گزینه، تمام ردیف‌های فعلی جدول پژوهش، لیست اعضای هسته و گزارش‌های نمونه پاک می‌شوند تا بتوانید اطلاعات واقعی خود را از ابتدا وارد کنید (پیش از پاکسازی یک نسخه پشتیبان خودکار برای بازگردانی ذخیره می‌شود).
             </p>
             <div className="mt-4 flex items-center justify-end gap-2">
               <button
@@ -995,7 +1448,12 @@ export default function App() {
 
       {/* Delete Confirmation Modal */}
       {deleteConfirmId && recordToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="تایید حذف پرونده پژوهش"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+        >
           <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
               تایید حذف پرونده پژوهش
@@ -1027,6 +1485,7 @@ export default function App() {
       {/* Toast Notification */}
       {toast && (
         <div
+          role={toast.tone === 'error' ? 'alert' : 'status'}
           className={`fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-medium shadow-lg ${
             toast.tone === 'error'
               ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200'
@@ -1037,17 +1496,16 @@ export default function App() {
         >
           {toast.tone === 'info' ? (
             <Info className="h-4 w-4 text-slate-500 shrink-0" />
+          ) : toast.tone === 'error' ? (
+            <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
           ) : (
-            <CheckCircle2
-              className={`h-4 w-4 shrink-0 ${
-                toast.tone === 'error' ? 'text-rose-600' : 'text-emerald-600'
-              }`}
-            />
+            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
           )}
           <span>{toast.text}</span>
           <button
             type="button"
             onClick={() => setToast(null)}
+            aria-label="بستن اعلان"
             className="mr-1 rounded p-0.5 opacity-60 hover:opacity-100 cursor-pointer"
           >
             <X className="h-3.5 w-3.5" />
@@ -1055,6 +1513,7 @@ export default function App() {
         </div>
       )}
 
+      <PWAUpdateBanner />
       <OfflineIndicator />
     </div>
   );

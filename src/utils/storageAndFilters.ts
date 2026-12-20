@@ -1,114 +1,187 @@
 import {
-  DEFAULT_COLUMNS,
-  DEFAULT_FINANCE_OPTIONS,
-  DEFAULT_INSTITUTION_OPTIONS,
-  DEFAULT_RESEARCHER_OPTIONS,
-  DEFAULT_SETTINGS,
   STORAGE_KEY,
   createInitialDatabase,
 } from '../data/defaults';
 import {
   AppDatabase,
   AppSettings,
+  AuditLogEntry,
   QuickFilterType,
   ResearchRecord,
   SortConfig,
   StatusOption,
   TableColumn,
 } from '../types/research';
-import {calculateDwellDays} from './dateAndFormat';
+import {
+  calculateDwellDays,
+  generateId,
+  normalizePersianText,
+  toAsciiDigits,
+} from './dateAndFormat';
+import {getTotalPaid} from './finance';
+import {
+  normalizeSettingsStrict,
+  validateAndNormalizeDatabase,
+} from './validation';
 
-function normalizeStatusOptions(
-  raw: unknown,
-  fallback: StatusOption[],
-): StatusOption[] {
-  if (!Array.isArray(raw) || raw.length === 0) {
-    return fallback;
+export const RECOVERY_SNAPSHOT_KEY = `${STORAGE_KEY}_recovery_snapshot`;
+export const CORRUPT_BACKUP_KEY = `${STORAGE_KEY}_corrupt_raw_backup`;
+
+export interface LoadDatabaseResult {
+  db: AppDatabase;
+  warnings: string[];
+  recoveredFromCorrupt: boolean;
+}
+
+export interface SaveDatabaseResult {
+  ok: boolean;
+  savedAt?: string;
+  error?: string;
+  quotaExceeded?: boolean;
+}
+
+export function loadDatabaseWithStatus(): LoadDatabaseResult {
+  if (typeof window === 'undefined') {
+    return {db: createInitialDatabase(), warnings: [], recoveredFromCorrupt: false};
   }
-  const seenIds = new Set<string>();
-  const valid: StatusOption[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== 'object') continue;
-    const candidate = item as Partial<StatusOption>;
-    const id = typeof candidate.id === 'string' ? candidate.id.trim() : '';
-    const label = typeof candidate.label === 'string' ? candidate.label.trim() : '';
-    if (!id || !label || seenIds.has(id)) continue;
-    seenIds.add(id);
-    valid.push({
-      id,
-      label,
-      bgColor: typeof candidate.bgColor === 'string' && candidate.bgColor ? candidate.bgColor : '#E2E8F0',
-      textColor:
-        typeof candidate.textColor === 'string' && candidate.textColor ? candidate.textColor : '#1E293B',
-    });
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return {
+      db: createInitialDatabase(),
+      warnings: ['دسترسی به حافظه مرورگر (localStorage) محدود یا غیرفعال است.'],
+      recoveredFromCorrupt: false,
+    };
   }
-  return valid.length > 0 ? valid : fallback;
+
+  if (!raw) {
+    const initial = createInitialDatabase();
+    const saveRes = saveDatabase(initial);
+    return {
+      db: initial,
+      warnings: saveRes.ok ? [] : [saveRes.error || 'خطا در ذخیره‌سازی اولیه اطلاعات.'],
+      recoveredFromCorrupt: false,
+    };
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    const {db, warnings} = validateAndNormalizeDatabase(parsed);
+    return {db, warnings, recoveredFromCorrupt: false};
+  } catch {
+    // Preserve raw corrupt payload so the user never permanently loses recoverable data
+    try {
+      window.localStorage.setItem(CORRUPT_BACKUP_KEY, raw);
+    } catch {
+      // Ignore quota error when copying corrupt string
+    }
+    return {
+      db: createInitialDatabase(),
+      warnings: [
+        'داده‌های ذخیره‌شده قبلی در مرورگر آسیب‌دیده بودند؛ نسخه خام آن برای بازیابی در کلید پشتیبان حفظ شد و سامانه با ساختار سالم بالا آمد.',
+      ],
+      recoveredFromCorrupt: true,
+    };
+  }
 }
 
 export function loadDatabase(): AppDatabase {
-  if (typeof window === 'undefined') {
-    return createInitialDatabase();
-  }
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      const initial = createInitialDatabase();
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
-      return initial;
-    }
-    const parsed = JSON.parse(raw) as Partial<AppDatabase>;
-    if (!parsed || !Array.isArray(parsed.records)) {
-      return createInitialDatabase();
-    }
-    const fallback = createInitialDatabase();
-    return {
-      version: parsed.version ?? 1,
-      records: parsed.records,
-      columns: Array.isArray(parsed.columns) && parsed.columns.length > 0 ? parsed.columns : DEFAULT_COLUMNS,
-      institutionOptions: normalizeStatusOptions(
-        parsed.institutionOptions,
-        DEFAULT_INSTITUTION_OPTIONS,
-      ),
-      researcherOptions: normalizeStatusOptions(
-        parsed.researcherOptions,
-        DEFAULT_RESEARCHER_OPTIONS,
-      ),
-      financeOptions: normalizeStatusOptions(
-        parsed.financeOptions,
-        DEFAULT_FINANCE_OPTIONS,
-      ),
-      nuclei: Array.isArray(parsed.nuclei) && parsed.nuclei.length > 0 ? parsed.nuclei : fallback.nuclei,
-      activeNucleusId: parsed.activeNucleusId || fallback.activeNucleusId,
-      settings: normalizeSettings(parsed.settings),
-    };
-  } catch {
-    return createInitialDatabase();
-  }
+  return loadDatabaseWithStatus().db;
 }
 
 export function normalizeSettings(raw?: Partial<AppSettings>): AppSettings {
-  return {
-    ...DEFAULT_SETTINGS,
-    ...(raw ?? {}),
-  };
+  return normalizeSettingsStrict(raw);
 }
 
-export function saveDatabase(db: AppDatabase): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
-  } catch (err) {
-    console.error('Failed to persist database in localStorage:', err);
+export function saveDatabase(db: AppDatabase): SaveDatabaseResult {
+  if (typeof window === 'undefined') {
+    return {ok: true, savedAt: new Date().toISOString()};
   }
+  const savedAt = new Date().toISOString();
+  try {
+    const payload = JSON.stringify({
+      ...db,
+      lastSavedAt: savedAt,
+    });
+    window.localStorage.setItem(STORAGE_KEY, payload);
+    return {ok: true, savedAt};
+  } catch (err) {
+    const isQuota =
+      err instanceof DOMException &&
+      (err.name === 'QuotaExceededError' || err.code === 22);
+    const message = isQuota
+      ? 'فضای ذخیره‌سازی مرورگر پر شده است. لطفاً یک پشتیبان JSON بگیرید و فایل‌های قدیمی را بررسی کنید.'
+      : 'ذخیره‌سازی اطلاعات در حافظه مرورگر با خطا مواجه شد.';
+    return {ok: false, error: message, quotaExceeded: isQuota};
+  }
+}
+
+export function saveRecoverySnapshot(db: AppDatabase, reason: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const payload = JSON.stringify({
+      reason,
+      createdAt: new Date().toISOString(),
+      db,
+    });
+    window.localStorage.setItem(RECOVERY_SNAPSHOT_KEY, payload);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadRecoverySnapshot(): {
+  reason: string;
+  createdAt: string;
+  db: AppDatabase;
+} | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(RECOVERY_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      reason?: string;
+      createdAt?: string;
+      db?: unknown;
+    };
+    if (!parsed?.db) return null;
+    const {db} = validateAndNormalizeDatabase(parsed.db);
+    return {
+      reason: typeof parsed.reason === 'string' ? parsed.reason : 'پشتیبان پیش از تغییر',
+      createdAt:
+        typeof parsed.createdAt === 'string' ? parsed.createdAt : new Date().toISOString(),
+      db,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function appendAuditLog(
+  logs: AuditLogEntry[] | undefined,
+  action: AuditLogEntry['action'],
+  summary: string,
+  detail?: string,
+  actorName?: string,
+): AuditLogEntry[] {
+  const entry: AuditLogEntry = {
+    id: generateId('aud'),
+    timestamp: new Date().toISOString(),
+    action,
+    summary,
+    ...(detail ? {detail} : {}),
+    ...(actorName ? {actorName} : {}),
+  };
+  return [entry, ...(Array.isArray(logs) ? logs : [])].slice(0, 500);
 }
 
 export function getOptionById(options: StatusOption[], id: string): StatusOption | undefined {
   return options.find((opt) => opt.id === id);
 }
 
-export function getTotalPaid(record: ResearchRecord): number {
-  return record.payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-}
+export {getTotalPaid} from './finance';
 
 export function isDelayedRecord(record: ResearchRecord, thresholdDays = 10): boolean {
   return (
@@ -189,19 +262,27 @@ export function isOpenFinanceRecord(
   return true;
 }
 
-export function matchesSearchQuery(
-  record: ResearchRecord,
-  query: string,
-): boolean {
-  const q = query.trim().toLowerCase();
+function normalizeSearchToken(val: string): string {
+  return toAsciiDigits(normalizePersianText(val)).toLowerCase();
+}
+
+export function matchesSearchQuery(record: ResearchRecord, query: string): boolean {
+  const q = normalizeSearchToken(query);
   if (!q) return true;
-  if (record.fullName.toLowerCase().includes(q)) return true;
-  if (record.title.toLowerCase().includes(q)) return true;
-  if (record.phone.toLowerCase().includes(q)) return true;
-  if (record.notes.toLowerCase().includes(q)) return true;
-  if (record.institutionAssignees.some((a) => a.toLowerCase().includes(q))) return true;
-  if (record.researcherAssignees.some((a) => a.toLowerCase().includes(q))) return true;
-  if (Object.values(record.customFields).some((v) => v.toLowerCase().includes(q))) return true;
+  const qDigits = q.replace(/\D/g, '');
+  if (normalizeSearchToken(record.fullName).includes(q)) return true;
+  if (normalizeSearchToken(record.title).includes(q)) return true;
+  const phoneNorm = normalizeSearchToken(record.phone);
+  if (phoneNorm.includes(q)) return true;
+  if (qDigits && qDigits.length >= 3 && phoneNorm.replace(/\D/g, '').includes(qDigits)) {
+    return true;
+  }
+  if (normalizeSearchToken(record.notes).includes(q)) return true;
+  if (record.institutionAssignees.some((a) => normalizeSearchToken(a).includes(q))) return true;
+  if (record.researcherAssignees.some((a) => normalizeSearchToken(a).includes(q))) return true;
+  if (Object.values(record.customFields).some((v) => normalizeSearchToken(v).includes(q))) {
+    return true;
+  }
   return false;
 }
 
@@ -236,19 +317,6 @@ const PERSIAN_COLLATOR = new Intl.Collator('fa', {
   numeric: true,
   sensitivity: 'base',
 });
-
-function normalizePersianText(val: string): string {
-  return val
-    .replace(/ي/g, 'ی')
-    .replace(/ك/g, 'ک')
-    .trim();
-}
-
-function toAsciiDigits(val: string): string {
-  return val
-    .replace(/[۰-۹]/g, (ch) => String(ch.charCodeAt(0) - 0x06f0))
-    .replace(/[٠-٩]/g, (ch) => String(ch.charCodeAt(0) - 0x0660));
-}
 
 function tryParseNumber(val: string): number | null {
   const cleaned = toAsciiDigits(val)
@@ -303,17 +371,15 @@ export function sortRecords(
 
   const copy = [...records];
   copy.sort((a, b) => {
-    // Text columns: fullName, title, notes
     if (columnKey === 'fullName' || columnKey === 'title' || columnKey === 'notes') {
       const aVal = normalizePersianText(a[columnKey] ?? '');
       const bVal = normalizePersianText(b[columnKey] ?? '');
       if (!aVal && !bVal) return 0;
-      if (!aVal) return 1; // Keep empty cells at bottom
+      if (!aVal) return 1;
       if (!bVal) return -1;
       return PERSIAN_COLLATOR.compare(aVal, bVal) * mult;
     }
 
-    // Phone column
     if (columnKey === 'phone') {
       const aDigits = toAsciiDigits(a.phone ?? '').replace(/\D/g, '');
       const bDigits = toAsciiDigits(b.phone ?? '').replace(/\D/g, '');
@@ -323,7 +389,6 @@ export function sortRecords(
       return PERSIAN_COLLATOR.compare(aDigits, bDigits) * mult;
     }
 
-    // Status columns: institutionStatus, researcherStatus
     if (columnKey === 'institutionStatus' || columnKey === 'researcherStatus') {
       const isInst = columnKey === 'institutionStatus';
       const options = isInst ? institutionOptions : researcherOptions;
@@ -344,17 +409,18 @@ export function sortRecords(
       const normB = bIdx === -1 ? Number.MAX_SAFE_INTEGER : bIdx;
       if (normA !== normB) return (normA - normB) * mult;
 
-      // Secondary tie-breaker: dwell days
       const aDays = calculateDwellDays(aChangedAt);
       const bDays = calculateDwellDays(bChangedAt);
       if (aDays !== bDays) return (aDays - bDays) * mult;
 
       const aLabel = options[aIdx]?.label ?? '';
       const bLabel = options[bIdx]?.label ?? '';
-      return PERSIAN_COLLATOR.compare(normalizePersianText(aLabel), normalizePersianText(bLabel)) * mult;
+      return (
+        PERSIAN_COLLATOR.compare(normalizePersianText(aLabel), normalizePersianText(bLabel)) *
+        mult
+      );
     }
 
-    // Finance column
     if (columnKey === 'finance') {
       const aPaid = getTotalPaid(a);
       const bPaid = getTotalPaid(b);
@@ -367,7 +433,6 @@ export function sortRecords(
       return (normA - normB) * mult;
     }
 
-    // Custom dynamically added columns (auto-detect number, date, text)
     const aRaw = (a.customFields[columnKey] ?? '').trim();
     const bRaw = (b.customFields[columnKey] ?? '').trim();
     if (!aRaw && !bRaw) return 0;
@@ -398,13 +463,20 @@ export function sortRecords(
 }
 
 export function exportFullBackupJSON(db: AppDatabase): void {
-  const payload = JSON.stringify(db, null, 2);
+  const payload = JSON.stringify(
+    {
+      ...db,
+      exportedAt: new Date().toISOString(),
+    },
+    null,
+    2,
+  );
   const blob = new Blob([payload], {type: 'application/json;charset=utf-8'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   const today = new Date().toISOString().slice(0, 10);
   a.href = url;
-  a.download = `scientific-nucleus-backup-${today}.json`;
+  a.download = `risv-backup-${today}.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -412,29 +484,6 @@ export function exportFullBackupJSON(db: AppDatabase): void {
 }
 
 export function validateBackupJSON(rawText: string): AppDatabase {
-  const parsed = JSON.parse(rawText) as Partial<AppDatabase>;
-  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.records)) {
-    throw new Error('ساختار فایل پشتیبان معتبر نیست.');
-  }
-  const fallback = createInitialDatabase();
-  return {
-    version: parsed.version ?? 1,
-    records: parsed.records,
-    columns: Array.isArray(parsed.columns) && parsed.columns.length > 0 ? parsed.columns : DEFAULT_COLUMNS,
-    institutionOptions: normalizeStatusOptions(
-      parsed.institutionOptions,
-      DEFAULT_INSTITUTION_OPTIONS,
-    ),
-    researcherOptions: normalizeStatusOptions(
-      parsed.researcherOptions,
-      DEFAULT_RESEARCHER_OPTIONS,
-    ),
-    financeOptions: normalizeStatusOptions(
-      parsed.financeOptions,
-      DEFAULT_FINANCE_OPTIONS,
-    ),
-    nuclei: Array.isArray(parsed.nuclei) && parsed.nuclei.length > 0 ? parsed.nuclei : fallback.nuclei,
-    activeNucleusId: parsed.activeNucleusId || fallback.activeNucleusId,
-    settings: normalizeSettings(parsed.settings),
-  };
+  const parsed: unknown = JSON.parse(rawText);
+  return validateAndNormalizeDatabase(parsed).db;
 }

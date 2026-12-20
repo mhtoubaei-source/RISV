@@ -9,11 +9,13 @@ export interface StatusOption {
 
 export interface PaymentTransaction {
   id: string;
-  amount: number;
+  amount: number; // Always stored in Toman (> 0)
   date: string; // ISO date YYYY-MM-DD
   paidTo: string;
   description: string;
   createdAt: string;
+  updatedAt?: string;
+  createdBy?: string;
 }
 
 export interface HistoryEntry {
@@ -23,6 +25,29 @@ export interface HistoryEntry {
   previousValue: string;
   newValue: string;
   detail?: string;
+  actorName?: string;
+  actorRole?: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  action:
+    | 'settings_change'
+    | 'columns_change'
+    | 'status_options_change'
+    | 'import_excel'
+    | 'import_backup'
+    | 'export_backup'
+    | 'clear_tables'
+    | 'reset_sample'
+    | 'create_record'
+    | 'delete_record'
+    | 'nucleus_change'
+    | 'recovery_restore';
+  summary: string;
+  detail?: string;
+  actorName?: string;
 }
 
 export interface ResearchRecord {
@@ -37,11 +62,13 @@ export interface ResearchRecord {
   researcherAssignees: string[];
   researcherStatusChangedAt: string; // ISO datetime
   financialStatusId: string;
+  approvedBudget?: number; // Optional agreed total amount in Toman
   payments: PaymentTransaction[];
   notes: string;
   customFields: Record<string, string>;
   history: HistoryEntry[];
   createdAt: string;
+  updatedAt?: string;
 }
 
 export type ColumnDataType = 'auto' | 'text' | 'number' | 'date';
@@ -122,6 +149,8 @@ export interface AppDatabase {
   nuclei: NucleusProfile[];
   activeNucleusId: string;
   settings?: AppSettings;
+  auditLogs?: AuditLogEntry[];
+  lastSavedAt?: string;
 }
 
 export type SortDirection = 'asc' | 'desc';
@@ -131,4 +160,56 @@ export interface SortConfig {
   columnKey: string;
   direction: SortDirection;
   statusSortBy?: StatusSortBy;
+}
+
+export type SaveStatus = 'saved' | 'saving' | 'error';
+
+export type UserRole = 'super_admin' | 'manager' | 'specialist' | 'viewer';
+
+export interface DatabaseSnapshotStats {
+  records: number;
+  payments: number;
+  totalPaid: number;
+  historyEntries: number;
+  institutionOptions: number;
+  researcherOptions: number;
+  financeOptions: number;
+  columns: number;
+  nuclei: number;
+  members: number;
+  reports: number;
+  auditLogs: number;
+}
+
+export interface DatabaseSnapshotComparison {
+  before: DatabaseSnapshotStats;
+  after: DatabaseSnapshotStats;
+  isLossless: boolean;
+  warnings: string[];
+}
+
+export interface ImportRowIssue {
+  rowNumber: number; // 1-based spreadsheet row (including header -> data starts at 2)
+  severity: 'error' | 'warning';
+  message: string;
+  rawName?: string;
+}
+
+export interface ImportPreviewRow {
+  rowNumber: number;
+  record: ResearchRecord;
+  isDuplicate: boolean;
+  duplicateReason?: string;
+  warnings: string[];
+}
+
+export interface ImportPreviewResult {
+  fileName: string;
+  totalRows: number;
+  validRows: ImportPreviewRow[];
+  errorRows: ImportRowIssue[];
+  warnings: ImportRowIssue[];
+  addedInstitutionOptions: StatusOption[];
+  addedResearcherOptions: StatusOption[];
+  addedColumns: TableColumn[];
 }

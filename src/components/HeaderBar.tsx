@@ -1,18 +1,27 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {
+  AlertTriangle,
   Building2,
+  CheckCircle2,
   Download,
   GitCommitHorizontal,
+  History,
+  Loader2,
   Maximize2,
   Minimize2,
   Plus,
   Settings,
   Upload,
 } from 'lucide-react';
+import {SaveStatus} from '../types/research';
 import {PWAInstallButton} from './PWAInstallControls';
 
 interface HeaderBarProps {
   activeNucleusName: string;
+  saveStatus: SaveStatus;
+  saveError?: string | null;
+  hasRecoverySnapshot?: boolean;
+  onRestoreRecovery?: () => void;
   onOpenNucleusModal: () => void;
   onOpenTimelineModal: () => void;
   onOpenSettingsModal: () => void;
@@ -23,6 +32,10 @@ interface HeaderBarProps {
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
   activeNucleusName,
+  saveStatus,
+  saveError,
+  hasRecoverySnapshot = false,
+  onRestoreRecovery,
   onOpenNucleusModal,
   onOpenTimelineModal,
   onOpenSettingsModal,
@@ -67,9 +80,43 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </svg>
           </div>
           <div className="min-w-0">
-            <h1 className="truncate text-sm font-bold text-slate-900 dark:text-slate-100 sm:text-base">
-              مدیریت یکپارچه پژوهش‌های هسته‌های علمی
-            </h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="truncate text-sm font-bold text-slate-900 dark:text-slate-100 sm:text-base">
+                مدیریت یکپارچه پژوهش‌های هسته‌های علمی
+              </h1>
+              <span
+                role="status"
+                title={
+                  saveStatus === 'error'
+                    ? saveError || 'خطا در ذخیره‌سازی در حافظه مرورگر'
+                    : 'تغییرات به صورت محلی در حافظه این مرورگر ذخیره می‌شوند'
+                }
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${
+                  saveStatus === 'error'
+                    ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300'
+                    : saveStatus === 'saving'
+                      ? 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300'
+                }`}
+              >
+                {saveStatus === 'error' ? (
+                  <>
+                    <AlertTriangle className="h-3 w-3 shrink-0" />
+                    <span>خطا در ذخیره</span>
+                  </>
+                ) : saveStatus === 'saving' ? (
+                  <>
+                    <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+                    <span>در حال ذخیره...</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="h-3 w-3 shrink-0" />
+                    <span>ذخیره محلی</span>
+                  </>
+                )}
+              </span>
+            </div>
             <p className="truncate text-xs text-slate-500 dark:text-slate-400">
               {activeNucleusName}
             </p>
@@ -121,6 +168,17 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <Upload className="h-3.5 w-3.5 text-slate-600 dark:text-slate-300" />
               <span className="hidden md:inline">بازیابی</span>
             </button>
+            {hasRecoverySnapshot && onRestoreRecovery && (
+              <button
+                type="button"
+                onClick={onRestoreRecovery}
+                title="بازگردانی آخرین نسخه پشتیبان خودکار پیش از پاکسازی یا ورود انبوه"
+                className="flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium text-amber-700 transition hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/60 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <History className="h-3.5 w-3.5" />
+                <span className="hidden lg:inline">بازگشت به پشتیبان</span>
+              </button>
+            )}
             <input
               ref={jsonInputRef}
               type="file"
