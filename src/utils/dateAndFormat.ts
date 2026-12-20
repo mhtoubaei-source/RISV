@@ -1,3 +1,13 @@
+import {
+  JALALI_MONTH_NAMES,
+  formatIsoDateOnly,
+  formatJalaliDateParts,
+  getTodayLocalIso,
+  isoToJalaliDate,
+  parseIsoDateOnlyParts,
+  parseJalaliInputToIso,
+} from './jalali';
+
 const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
 
 let activeNumeralSystem: 'fa' | 'en' = 'fa';
@@ -42,6 +52,7 @@ export function formatCurrencyToman(amount: number): string {
 
 /**
  * Parses YYYY-MM-DD as a local calendar date (avoiding UTC midnight shifting back a day).
+ * Also accepts Jalali strings such as 1405/09/28 when needed.
  */
 export function parseDateSafely(dateString?: string): Date | null {
   if (!dateString || typeof dateString !== 'string') return null;
@@ -51,6 +62,12 @@ export function parseDateSafely(dateString?: string): Date | null {
     const year = Number(dateOnlyMatch[1]);
     const month = Number(dateOnlyMatch[2]);
     const day = Number(dateOnlyMatch[3]);
+    if (year >= 1200 && year <= 1600) {
+      const iso = parseJalaliInputToIso(trimmed);
+      if (!iso) return null;
+      const parts = parseIsoDateOnlyParts(iso);
+      return parts ? new Date(parts.year, parts.month - 1, parts.day) : null;
+    }
     if (month < 1 || month > 12 || day < 1 || day > 31) return null;
     const d = new Date(year, month - 1, day);
     if (
@@ -69,21 +86,29 @@ export function parseDateSafely(dateString?: string): Date | null {
 export function isValidIsoDateOnly(value: string): boolean {
   const ascii = toAsciiDigits(value).trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(ascii)) return false;
-  return parseDateSafely(ascii) !== null;
+  return parseIsoDateOnlyParts(ascii) !== null;
 }
 
 export function normalizeDateOnlyInput(value?: string): string {
-  if (!value) return new Date().toISOString().slice(0, 10);
+  if (!value) return getTodayLocalIso();
   const ascii = toAsciiDigits(value).trim();
-  const slashMatch = ascii.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
-  if (slashMatch) {
-    const [, y, m, d] = slashMatch;
-    const candidate = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
-    if (parseDateSafely(candidate)) return candidate;
+  const match = ascii.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (match) {
+    const y = Number(match[1]);
+    if (y >= 1200 && y <= 1600) {
+      return parseJalaliInputToIso(ascii) ?? '';
+    }
+    const candidate = `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`;
+    if (parseIsoDateOnlyParts(candidate)) return candidate;
+    return '';
   }
   const parsed = parseDateSafely(ascii);
   if (!parsed) return '';
-  return parsed.toISOString().slice(0, 10);
+  return formatIsoDateOnly({
+    year: parsed.getFullYear(),
+    month: parsed.getMonth() + 1,
+    day: parsed.getDate(),
+  });
 }
 
 export function calculateDwellDays(isoDateString?: string): number {
@@ -93,40 +118,30 @@ export function calculateDwellDays(isoDateString?: string): number {
   return Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
 }
 
+/**
+ * Formats any canonical ISO date or timestamp strictly in the Persian (Jalali/Shamsi) calendar.
+ */
 export function formatPersianDate(isoString?: string): string {
   if (!isoString) return '—';
-  const date = parseDateSafely(isoString);
-  if (!date) return isoString;
-  const locale =
-    activeNumeralSystem === 'en' ? 'fa-IR-u-ca-persian-nu-latn' : 'fa-IR-u-ca-persian';
-  try {
-    return new Intl.DateTimeFormat(locale, {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(date);
-  } catch {
-    return date.toLocaleDateString('fa-IR');
-  }
+  const jalali = isoToJalaliDate(isoString);
+  if (!jalali) return isoString;
+  return formatJalaliDateParts(jalali, activeNumeralSystem !== 'en', '/');
 }
 
+/**
+ * Formats any ISO datetime strictly in the Persian (Jalali/Shamsi) calendar with local HH:mm time.
+ */
 export function formatPersianDateTime(isoString?: string): string {
   if (!isoString) return '—';
-  const date = parseDateSafely(isoString);
-  if (!date) return isoString;
-  const locale =
-    activeNumeralSystem === 'en' ? 'fa-IR-u-ca-persian-nu-latn' : 'fa-IR-u-ca-persian';
-  try {
-    return new Intl.DateTimeFormat(locale, {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(date);
-  } catch {
-    return date.toLocaleString('fa-IR');
-  }
+  const parsed = parseDateSafely(isoString);
+  if (!parsed) return isoString;
+  const jalali = isoToJalaliDate(isoString);
+  if (!jalali) return isoString;
+  const monthName = JALALI_MONTH_NAMES[jalali.month - 1] ?? '';
+  const hh = String(parsed.getHours()).padStart(2, '0');
+  const mm = String(parsed.getMinutes()).padStart(2, '0');
+  const raw = `${jalali.day} ${monthName} ${jalali.year}، ساعت ${hh}:${mm}`;
+  return toPersianDigits(raw);
 }
 
 export function generateId(prefix = 'id'): string {
@@ -135,3 +150,5 @@ export function generateId(prefix = 'id'): string {
   }
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
+
+export {getTodayLocalIso} from './jalali';

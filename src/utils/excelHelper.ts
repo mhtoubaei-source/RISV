@@ -12,10 +12,12 @@ import {
   formatPersianDate,
   formatPersianDateTime,
   generateId,
+  getTodayLocalIso,
   normalizePersianText,
   toAsciiDigits,
 } from './dateAndFormat';
 import {getFinancialSummary, getTotalPaid, parseOptionalBudget} from './finance';
+import {evaluateReminder} from './reminder';
 import {getOptionById} from './storageAndFilters';
 
 export const MAX_IMPORT_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -178,7 +180,12 @@ function buildRecordExportRows(
       }
     }
 
-    // Include custom columns even if hidden? Keep visible ones above; add timestamps
+    // Reminder & timestamps in Jalali
+    const remEval = evaluateReminder(rec.reminder);
+    rowObj['وضعیت یادآور'] = sanitizeSpreadsheetCell(remEval.label);
+    rowObj['تاریخ یادآور (شمسی)'] = rec.reminder?.dueDate
+      ? formatPersianDate(rec.reminder.dueDate)
+      : '—';
     rowObj['تاریخ ثبت'] = formatPersianDateTime(rec.createdAt);
     rowObj['آخرین ویرایش'] = formatPersianDateTime(rec.updatedAt ?? rec.createdAt);
     rowObj['تعداد تراکنش'] = finSummary.transactionCount;
@@ -216,6 +223,36 @@ function buildPaymentExportRows(
         'بابت / شرح': sanitizeSpreadsheetCell(pay.description),
         'تاریخ ثبت': formatPersianDateTime(pay.createdAt),
         'آخرین ویرایش': pay.updatedAt ? formatPersianDateTime(pay.updatedAt) : '—',
+      });
+    }
+  }
+  return rows;
+}
+
+function buildDeliveryExportRows(
+  recordsToExport: ResearchRecord[],
+): Array<Record<string, string | number>> {
+  const statusLabels = {
+    assigned: 'ارجاع‌شده',
+    delivered: 'تحویل‌شده',
+    corrected: 'اصلاح‌شده',
+  };
+  const rows: Array<Record<string, string | number>> = [];
+  for (const rec of recordsToExport) {
+    for (const ev of rec.deliveryEvents ?? []) {
+      rows.push({
+        'شناسه پرونده': sanitizeSpreadsheetCell(rec.id),
+        'نام پژوهشگر': sanitizeSpreadsheetCell(rec.fullName),
+        'شناسه رویداد': sanitizeSpreadsheetCell(ev.id),
+        'عنوان/شماره ارزیابی': sanitizeSpreadsheetCell(ev.evaluationTitle),
+        'استاد / مسئول': sanitizeSpreadsheetCell(ev.assigneeName),
+        'وضعیت تحویل': statusLabels[ev.status] ?? ev.status,
+        'تاریخ واقعی تحویل (شمسی)': formatPersianDate(ev.actualDeliveryDate),
+        'تاریخ واقعی (ISO)': ev.actualDeliveryDate,
+        'زمان ثبت در سیستم (شمسی)': formatPersianDateTime(ev.recordedAt),
+        'ثبت‌کننده': sanitizeSpreadsheetCell(ev.recordedBy ?? 'کاربر محلی'),
+        'مرجع اصلاح': sanitizeSpreadsheetCell(ev.relatedEventId ?? '—'),
+        'توضیحات': sanitizeSpreadsheetCell(ev.notes ?? ''),
       });
     }
   }
@@ -308,7 +345,19 @@ export function exportResearchToExcel(
   paymentsSheet['!cols'] = Array.from({length: 11}, (_, i) => ({wch: i === 2 || i === 8 ? 34 : 18}));
   XLSX.utils.book_append_sheet(workbook, paymentsSheet, 'پرداخت‌ها');
 
-  // Sheet 3: History
+  // Sheet 3: Delivery & Evaluation Audit Events
+  const deliveryRows = buildDeliveryExportRows(recordsToExport);
+  const deliveriesSheet = XLSX.utils.json_to_sheet(
+    deliveryRows.length > 0
+      ? deliveryRows
+      : [{'پیام': 'هیچ رویداد تحویل ارزیابی ثبت نشده است'}],
+  );
+  deliveriesSheet['!cols'] = Array.from({length: 12}, (_, i) => ({
+    wch: i === 3 || i === 11 ? 30 : 20,
+  }));
+  XLSX.utils.book_append_sheet(workbook, deliveriesSheet, 'تحویل ارزیابی‌ها');
+
+  // Sheet 4: History
   const historyRows = buildHistoryExportRows(recordsToExport);
   const historySheet = XLSX.utils.json_to_sheet(
     historyRows.length > 0
@@ -318,16 +367,16 @@ export function exportResearchToExcel(
   historySheet['!cols'] = Array.from({length: 8}, (_, i) => ({wch: i === 6 ? 32 : 20}));
   XLSX.utils.book_append_sheet(workbook, historySheet, 'تاریخچه تغییرات');
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getTodayLocalIso();
   XLSX.writeFile(workbook, `risv-research-${today}.xlsx`);
 }
 
 export function exportSectionToCsv(
-  section: 'records' | 'payments' | 'history',
+  section: 'records' | 'payments' | 'history' | 'deliveries',
   db: AppDatabase,
   recordsToExport: ResearchRecord[] = db.records,
 ): void {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getTodayLocalIso();
   if (section === 'records') {
     const {rows} = buildRecordExportRows(db, recordsToExport);
     downloadUtf8Csv(`risv-records-${today}.csv`, rows);
@@ -336,6 +385,11 @@ export function exportSectionToCsv(
   if (section === 'payments') {
     const rows = buildPaymentExportRows(recordsToExport);
     downloadUtf8Csv(`risv-payments-${today}.csv`, rows);
+    return;
+  }
+  if (section === 'deliveries') {
+    const rows = buildDeliveryExportRows(recordsToExport);
+    downloadUtf8Csv(`risv-deliveries-${today}.csv`, rows);
     return;
   }
   const rows = buildHistoryExportRows(recordsToExport);
@@ -362,6 +416,8 @@ const SKIPPED_METADATA_HEADERS = new Set([
   'شناسه پرونده',
   'جمع پرداخت‌شده (تومان)',
   'مانده (تومان)',
+  'وضعیت یادآور',
+  'تاریخ یادآور (شمسی)',
   'تاریخ ثبت',
   'آخرین ویرایش',
   'تعداد تراکنش',

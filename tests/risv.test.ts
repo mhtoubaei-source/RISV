@@ -20,6 +20,31 @@ import {
   sortRecords,
 } from '../src/utils/storageAndFilters';
 import {
+  formatPersianDate,
+  formatPersianDateTime,
+  setActiveNumeralSystem,
+} from '../src/utils/dateAndFormat';
+import {
+  buildDeliveryCorrectionEvent,
+  buildDeliveryEvent,
+} from '../src/utils/delivery';
+import {
+  addCalendarDays,
+  diffCalendarDays,
+  getJalaliMonthLength,
+  gregorianToJalali,
+  isLeapJalaliYear,
+  jalaliDateToIso,
+  jalaliToGregorian,
+  parseJalaliInputToIso,
+} from '../src/utils/jalali';
+import {
+  createReminderFromDays,
+  evaluateReminder,
+  isRecordReminderOverdue,
+  parseReminderDays,
+} from '../src/utils/reminder';
+import {
   ROLE_PERMISSIONS,
   compareDatabaseSnapshots,
   validateAndNormalizeDatabase,
@@ -341,4 +366,225 @@ test('rbac: permission matrix enforces least privilege across roles', () => {
   assert.equal(ROLE_PERMISSIONS.viewer.canViewRecords, true);
   assert.equal(ROLE_PERMISSIONS.viewer.canEditRecord, false);
   assert.equal(ROLE_PERMISSIONS.viewer.canCreateRecord, false);
+});
+
+test('jalali: exact round-trip conversion, leap years, input parsing, and zero-shift arithmetic', () => {
+  // Known anchors: Nowruz 1403 = 2024-03-20, Nowruz 1404 = 2025-03-21 (1403 is leap!)
+  assert.equal(isLeapJalaliYear(1403), true);
+  assert.equal(getJalaliMonthLength(1403, 12), 30);
+  assert.equal(isLeapJalaliYear(1404), false);
+  assert.equal(getJalaliMonthLength(1404, 12), 29);
+
+  assert.deepEqual(gregorianToJalali(2024, 3, 20), {year: 1403, month: 1, day: 1});
+  assert.deepEqual(jalaliToGregorian(1403, 1, 1), {year: 2024, month: 3, day: 20});
+  assert.deepEqual(gregorianToJalali(2025, 3, 20), {year: 1403, month: 12, day: 30});
+  assert.deepEqual(jalaliToGregorian(1403, 12, 30), {year: 2025, month: 3, day: 20});
+  assert.deepEqual(gregorianToJalali(2025, 3, 21), {year: 1404, month: 1, day: 1});
+
+  // Invalid Esfand 30 in non-leap year 1404 must be rejected
+  assert.equal(jalaliDateToIso(1404, 12, 30), null);
+  assert.equal(parseJalaliInputToIso('۱۴۰۴/۱۲/۳۰'), null);
+
+  // Persian/Arabic/English Jalali inputs normalize to canonical YYYY-MM-DD
+  assert.equal(parseJalaliInputToIso('۱۴۰۳/۰۱/۰۱'), '2024-03-20');
+  assert.equal(parseJalaliInputToIso('١٤٠٤/٠١/٠١'), '2025-03-21');
+  assert.equal(parseJalaliInputToIso('1405-09-29'), '2026-12-20');
+
+  // Pure calendar arithmetic has zero timezone/DST drift
+  const plus10 = addCalendarDays('2026-12-20', 10);
+  assert.equal(plus10, '2026-12-30');
+  assert.equal(diffCalendarDays('2026-12-20', plus10), 10);
+  assert.equal(diffCalendarDays(plus10, '2026-12-20'), -10);
+
+  // UI formatters produce Jalali dates consistently (no Gregorian 2026 leaked)
+  setActiveNumeralSystem('en');
+  assert.equal(formatPersianDate('2026-12-20'), '1405/09/29');
+  const dtFormatted = formatPersianDateTime('2026-12-20T10:30:00');
+  assert.ok(dtFormatted.includes('29 آذر 1405'));
+  assert.ok(dtFormatted.includes('10:30'));
+  assert.equal(dtFormatted.includes('2026'), false);
+  setActiveNumeralSystem('fa');
+});
+
+test('reminder: computes due dates, overdue highlights, completed/disabled suppression, and filter', () => {
+  assert.equal(parseReminderDays('۱۰').days, 10);
+  assert.equal(parseReminderDays('-3').ok, false);
+  assert.equal(parseReminderDays('abc').ok, false);
+  assert.equal(parseReminderDays('').ok, false);
+
+  const rem = createReminderFromDays({
+    days: 10,
+    startDate: '2026-12-01',
+    note: 'پیگیری ارزیابی ۲',
+  });
+  assert.equal(rem.dueDate, '2026-12-11');
+  assert.equal(rem.enabled, true);
+  assert.equal(rem.completed, false);
+
+  // Before due date -> upcoming (NOT overdue)
+  const upcoming = evaluateReminder(rem, '2026-12-05');
+  assert.equal(upcoming.state, 'upcoming');
+  assert.equal(upcoming.isOverdue, false);
+  assert.equal(upcoming.daysRemaining, 6);
+
+  // On due date -> due_today (OVERDUE highlight triggers)
+  const dueToday = evaluateReminder(rem, '2026-12-11');
+  assert.equal(dueToday.state, 'due_today');
+  assert.equal(dueToday.isOverdue, true);
+
+  // After due date -> overdue
+  const pastDue = evaluateReminder(rem, '2026-12-14');
+  assert.equal(pastDue.state, 'overdue');
+  assert.equal(pastDue.isOverdue, true);
+  assert.equal(pastDue.daysOverdue, 3);
+
+  // Completed removes overdue highlight even after due date
+  const completedRem = {...rem, completed: true, completedAt: '2026-12-12T08:00:00.000Z'};
+  assert.equal(evaluateReminder(completedRem, '2026-12-20').isOverdue, false);
+  assert.equal(isRecordReminderOverdue({reminder: completedRem}, '2026-12-20'), false);
+
+  // Disabled removes overdue highlight even after due date
+  const disabledRem = {...rem, enabled: false};
+  assert.equal(evaluateReminder(disabledRem, '2026-12-20').isOverdue, false);
+
+  // Overdue quick filter ("delayed") matches ONLY active, incomplete overdue reminders
+  const db = createInitialDatabase();
+  const base = db.records[0];
+  const pastRem = createReminderFromDays({days: 2, startDate: '2020-01-01'});
+  const futureRem = createReminderFromDays({days: 30, startDate: '2099-01-01'});
+  const records = [
+    {...base, id: 'r_overdue', reminder: pastRem},
+    {...base, id: 'r_completed', reminder: {...pastRem, completed: true}},
+    {...base, id: 'r_disabled', reminder: {...pastRem, enabled: false}},
+    {...base, id: 'r_future', reminder: futureRem},
+    {...base, id: 'r_none', reminder: undefined},
+  ];
+  const overdueList = filterRecords(
+    records,
+    'delayed',
+    '',
+    db.institutionOptions,
+    db.researcherOptions,
+    db.financeOptions,
+  );
+  assert.deepEqual(
+    overdueList.map((r) => r.id),
+    ['r_overdue'],
+  );
+});
+
+test('delivery: enforces explicit actual date, prevents duplicates, and keeps immutable corrections', () => {
+  // Missing / invalid actual delivery date must be rejected
+  assert.equal(
+    buildDeliveryEvent({
+      recordId: 'rec_1',
+      evaluationTitle: 'ارزیابی 3',
+      assigneeName: 'استاد محمدی',
+      actualDeliveryDate: '',
+    }).ok,
+    false,
+  );
+
+  // Valid creation keeps actualDeliveryDate distinct from system recordedAt timestamp
+  const first = buildDeliveryEvent({
+    recordId: 'rec_1',
+    evaluationTitle: 'ارزیابی 3',
+    assigneeName: 'استاد محمدی',
+    actualDeliveryDate: '2026-11-10',
+    notes: 'دریافت از طریق ایمیل',
+    sourceKind: 'institution',
+  });
+  assert.equal(first.ok, true);
+  assert.ok(first.event);
+  assert.equal(first.event.status, 'delivered');
+  assert.equal(first.event.actualDeliveryDate, '2026-11-10');
+  assert.notEqual(first.event.recordedAt.slice(0, 10), first.event.actualDeliveryDate);
+
+  // Duplicate event detection (including Arabic/Persian normalization & digits)
+  const dup = buildDeliveryEvent({
+    recordId: 'rec_1',
+    evaluationTitle: 'ارزيابی ۳',
+    assigneeName: 'استاد محمدی',
+    actualDeliveryDate: '2026-11-10',
+    existingEvents: [first.event],
+  });
+  assert.equal(dup.ok, false);
+  assert.equal(dup.isDuplicate, true);
+
+  // Correction without reason note must fail
+  assert.equal(
+    buildDeliveryCorrectionEvent({
+      originalEvent: first.event,
+      newActualDeliveryDate: '2026-11-08',
+      reasonNote: '   ',
+    }).ok,
+    false,
+  );
+
+  // Valid traceable correction creates a NEW linked event without altering original
+  const origSnapshot = {...first.event};
+  const corrected = buildDeliveryCorrectionEvent({
+    originalEvent: first.event,
+    newActualDeliveryDate: '2026-11-08',
+    reasonNote: 'تاریخ واقعی طبق نامه دبیرخانه دو روز قبل‌تر بوده است',
+  });
+  assert.equal(corrected.ok, true);
+  assert.ok(corrected.event);
+  assert.equal(corrected.event.status, 'corrected');
+  assert.equal(corrected.event.relatedEventId, first.event.id);
+  assert.equal(corrected.event.actualDeliveryDate, '2026-11-08');
+  assert.deepEqual(first.event, origSnapshot);
+});
+
+test('validation: backward-compatible migration preserves legacy records and new reminder/delivery fields', () => {
+  const legacyPayload = {
+    version: 1,
+    records: [
+      {
+        id: 'legacy_1',
+        fullName: 'دکتر احمدی',
+        phone: '09120001122',
+        title: 'پژوهش قدیمی بدون یادآور و تحویل',
+      },
+      {
+        id: 'modern_1',
+        fullName: 'دکتر رضایی',
+        phone: '09123334455',
+        title: 'پژوهش جدید با یادآور و تاریخچه تحویل',
+        reminder: {
+          enabled: true,
+          days: 10,
+          startDate: '2026-12-01',
+          dueDate: '2026-12-11',
+          completed: false,
+          note: 'پیگیری داور اول',
+        },
+        deliveryEvents: [
+          {
+            id: 'del_1',
+            recordId: 'modern_1',
+            evaluationTitle: 'ارزیابی 3',
+            assigneeName: 'استاد محمدی',
+            status: 'delivered',
+            actualDeliveryDate: '2026-11-10',
+            recordedAt: '2026-12-20T08:00:00.000Z',
+          },
+        ],
+      },
+    ],
+  };
+
+  const {db} = validateAndNormalizeDatabase(legacyPayload);
+  const legacy = db.records.find((r) => r.id === 'legacy_1');
+  const modern = db.records.find((r) => r.id === 'modern_1');
+
+  assert.ok(legacy);
+  assert.equal(legacy.reminder, undefined);
+  assert.equal(legacy.fullName, 'دکتر احمدی');
+
+  assert.ok(modern);
+  assert.equal(modern.reminder?.dueDate, '2026-12-11');
+  assert.equal(modern.reminder?.days, 10);
+  assert.equal(modern.deliveryEvents?.length, 1);
+  assert.equal(modern.deliveryEvents?.[0].actualDeliveryDate, '2026-11-10');
 });

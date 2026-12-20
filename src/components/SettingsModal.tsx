@@ -297,10 +297,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {/* Delay Threshold */}
               <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
                 <label className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
-                  آستانه هشدار تاخیر (روز)
+                  تعداد روز پیش‌فرض یادآور جدید
                 </label>
                 <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  توقف بیش از این تعداد روز قرمز می‌شود
+                  مقدار پیشنهادی هنگام ثبت یادآور جدید برای هر ردیف
                 </p>
                 <input
                   type="number"

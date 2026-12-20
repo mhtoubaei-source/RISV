@@ -50,6 +50,42 @@ export interface AuditLogEntry {
   actorName?: string;
 }
 
+export interface RecordReminder {
+  enabled: boolean;
+  days: number;
+  startDate: string; // Canonical ISO local date YYYY-MM-DD
+  dueDate: string; // Canonical ISO local date YYYY-MM-DD
+  completed: boolean;
+  completedAt?: string; // ISO timestamp
+  note?: string;
+  updatedAt?: string;
+}
+
+export type DeliveryEventStatus = 'assigned' | 'delivered' | 'corrected';
+
+export interface EvaluationDeliveryEvent {
+  id: string;
+  recordId: string;
+  evaluationTitle: string;
+  assigneeName: string;
+  status: DeliveryEventStatus;
+  actualDeliveryDate: string; // Canonical ISO YYYY-MM-DD selected/entered by user
+  recordedAt: string; // System recording ISO timestamp (never confused with actualDeliveryDate)
+  recordedBy?: string;
+  notes?: string;
+  sourceKind?: 'institution' | 'researcher' | 'manual';
+  relatedEventId?: string; // Linked original event ID when status === 'corrected'
+}
+
+export interface FormulaBarCellTarget {
+  recordId: string;
+  columnKey: string;
+  kind: 'core' | 'custom';
+  fieldLabel: string;
+  recordName: string;
+  dataType?: ColumnDataType;
+}
+
 export interface ResearchRecord {
   id: string;
   fullName: string;
@@ -67,6 +103,8 @@ export interface ResearchRecord {
   notes: string;
   customFields: Record<string, string>;
   history: HistoryEntry[];
+  reminder?: RecordReminder;
+  deliveryEvents?: EvaluationDeliveryEvent[];
   createdAt: string;
   updatedAt?: string;
 }

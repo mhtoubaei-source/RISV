@@ -25,12 +25,11 @@ interface KPICounts {
 interface TopDashboardBarProps {
   counts: KPICounts;
   activeFilter: QuickFilterType;
-  delayThresholdDays: number;
   onSelectFilter: (filter: QuickFilterType) => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   onExportExcel: () => void;
-  onExportCsv: (section: 'records' | 'payments' | 'history') => void;
+  onExportCsv: (section: 'records' | 'payments' | 'history' | 'deliveries') => void;
   onImportExcel: (file: File) => void;
   onOpenColumnManager: () => void;
   onRequestClearTables: () => void;
@@ -39,7 +38,6 @@ interface TopDashboardBarProps {
 export const TopDashboardBar: React.FC<TopDashboardBarProps> = ({
   counts,
   activeFilter,
-  delayThresholdDays,
   onSelectFilter,
   searchQuery,
   onSearchChange,
@@ -127,7 +125,7 @@ export const TopDashboardBar: React.FC<TopDashboardBarProps> = ({
     {id: 'awaiting_reviewers', label: 'منتظر ارزیابان', count: counts.awaitingReviewers},
     {
       id: 'delayed',
-      label: `موارد تاخیردار (بیش از ${toPersianDigits(delayThresholdDays)} روز)`,
+      label: 'یادآورهای سررسیدشده',
       count: counts.delayed,
       isAlert: counts.delayed > 0,
     },
@@ -309,6 +307,17 @@ export const TopDashboardBar: React.FC<TopDashboardBarProps> = ({
                   className="w-full rounded-lg px-3 py-2 text-right text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
                 >
                   خروجی CSV تاریخچه
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onExportCsv('deliveries');
+                    setShowCsvMenu(false);
+                  }}
+                  className="w-full rounded-lg px-3 py-2 text-right text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                >
+                  خروجی CSV تحویل ارزیابی‌ها
                 </button>
               </div>
             )}

@@ -2,7 +2,13 @@ import React, {useEffect, useState} from 'react';
 import {Building2, FileText, Plus, Trash2, Users, X} from 'lucide-react';
 import {useEscapeKey} from '../hooks/useEscapeKey';
 import {NucleusMember, NucleusProfile, NucleusReport} from '../types/research';
-import {formatPersianDate, generateId, toPersianDigits} from '../utils/dateAndFormat';
+import {
+  formatPersianDate,
+  generateId,
+  getTodayLocalIso,
+  toPersianDigits,
+} from '../utils/dateAndFormat';
+import {JalaliDatePicker} from './JalaliDatePicker';
 
 interface NucleusProfileModalProps {
   nuclei: NucleusProfile[];
@@ -34,7 +40,7 @@ export const NucleusProfileModal: React.FC<NucleusProfileModalProps> = ({
   const [confirmMemberDeleteId, setConfirmMemberDeleteId] = useState<string | null>(null);
 
   const [reportTitle, setReportTitle] = useState('');
-  const [reportDate, setReportDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [reportDate, setReportDate] = useState(() => getTodayLocalIso());
   const [reportAuthor, setReportAuthor] = useState(current.supervisor);
   const [reportSummary, setReportSummary] = useState('');
   const [confirmReportDeleteId, setConfirmReportDeleteId] = useState<string | null>(null);
@@ -72,7 +78,7 @@ export const NucleusProfileModal: React.FC<NucleusProfileModalProps> = ({
       id: generateId('nuc'),
       name: 'هسته علمی جدید',
       supervisor: 'تعیین نشده',
-      establishedDate: new Date().toISOString().slice(0, 10),
+      establishedDate: getTodayLocalIso(),
       description: '',
       currentStageId: 'stage_formation',
       members: [],
@@ -114,7 +120,7 @@ export const NucleusProfileModal: React.FC<NucleusProfileModalProps> = ({
     const newReport: NucleusReport = {
       id: generateId('rep'),
       title: reportTitle.trim(),
-      date: reportDate || new Date().toISOString().slice(0, 10),
+      date: reportDate || getTodayLocalIso(),
       author: reportAuthor.trim() || current.supervisor,
       summary: reportSummary.trim(),
       createdAt: new Date().toISOString(),
@@ -394,11 +400,12 @@ export const NucleusProfileModal: React.FC<NucleusProfileModalProps> = ({
                     placeholder="عنوان گزارش (مثلاً: گزارش ماهانه آذر)"
                     className="sm:col-span-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   />
-                  <input
-                    type="date"
+                  <JalaliDatePicker
                     value={reportDate}
-                    onChange={(e) => setReportDate(e.target.value)}
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 tabular-nums focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    onChange={setReportDate}
+                    ariaLabel="تاریخ گزارش دوره‌ای شمسی"
+                    required
+                    inputClassName="bg-white dark:bg-slate-900"
                   />
                 </div>
                 <input

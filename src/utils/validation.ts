@@ -14,6 +14,7 @@ import {
   ColumnDataType,
   DatabaseSnapshotComparison,
   DatabaseSnapshotStats,
+  EvaluationDeliveryEvent,
   HistoryEntry,
   NucleusMember,
   NucleusProfile,
@@ -25,8 +26,10 @@ import {
   TableColumn,
   UserRole,
 } from '../types/research';
-import {generateId, normalizeDateOnlyInput} from './dateAndFormat';
+import {generateId, getTodayLocalIso, normalizeDateOnlyInput} from './dateAndFormat';
+import {normalizeDeliveryEvent} from './delivery';
 import {getTotalPaid} from './finance';
+import {normalizeReminder} from './reminder';
 
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -171,7 +174,7 @@ export function normalizePayment(raw: unknown): PaymentTransaction | null {
   return {
     id,
     amount: Math.round(amount),
-    date: date || new Date().toISOString().slice(0, 10),
+    date: date || getTodayLocalIso(),
     paidTo: typeof p.paidTo === 'string' && p.paidTo.trim() ? p.paidTo.trim() : 'پژوهشگر',
     description: typeof p.description === 'string' ? p.description.trim() : '',
     createdAt:
@@ -280,8 +283,17 @@ export function normalizeRecord(
       ? r.fullName.trim()
       : 'پژوهشگر بدون نام';
 
+  const reminder = normalizeReminder(r.reminder);
+  const recordId =
+    typeof r.id === 'string' && r.id.trim() ? r.id.trim() : generateId('rec');
+  const deliveryEvents = Array.isArray(r.deliveryEvents)
+    ? r.deliveryEvents
+        .map((ev) => normalizeDeliveryEvent(ev, recordId))
+        .filter((ev): ev is EvaluationDeliveryEvent => ev !== null)
+    : undefined;
+
   return {
-    id: typeof r.id === 'string' && r.id.trim() ? r.id.trim() : generateId('rec'),
+    id: recordId,
     fullName,
     phone: typeof r.phone === 'string' ? r.phone.trim() : '',
     title: typeof r.title === 'string' ? r.title.trim() : '',
@@ -305,6 +317,8 @@ export function normalizeRecord(
     notes: typeof r.notes === 'string' ? r.notes : '',
     customFields: sanitizeStringRecord(r.customFields),
     history,
+    ...(reminder ? {reminder} : {}),
+    ...(deliveryEvents && deliveryEvents.length > 0 ? {deliveryEvents} : {}),
     createdAt:
       typeof r.createdAt === 'string' && !Number.isNaN(Date.parse(r.createdAt))
         ? r.createdAt
@@ -341,7 +355,7 @@ export function normalizeNucleus(raw: unknown): NucleusProfile | null {
           title: typeof r.title === 'string' ? r.title.trim() : 'گزارش',
           date:
             normalizeDateOnlyInput(typeof r.date === 'string' ? r.date : undefined) ||
-            new Date().toISOString().slice(0, 10),
+            getTodayLocalIso(),
           author: typeof r.author === 'string' ? r.author.trim() : '',
           summary: typeof r.summary === 'string' ? r.summary.trim() : '',
           createdAt:
@@ -359,7 +373,7 @@ export function normalizeNucleus(raw: unknown): NucleusProfile | null {
     establishedDate:
       normalizeDateOnlyInput(
         typeof n.establishedDate === 'string' ? n.establishedDate : undefined,
-      ) || new Date().toISOString().slice(0, 10),
+      ) || getTodayLocalIso(),
     description: typeof n.description === 'string' ? n.description : '',
     currentStageId:
       typeof n.currentStageId === 'string' && n.currentStageId.trim()

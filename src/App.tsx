@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AlertTriangle, CheckCircle2, Info, X} from 'lucide-react';
 import {ColumnManagerModal} from './components/ColumnManagerModal';
+import {DeliveryModal} from './components/DeliveryModal';
 import {FinanceModal} from './components/FinanceModal';
 import {HeaderBar} from './components/HeaderBar';
 import {HistoryModal} from './components/HistoryModal';
@@ -9,6 +10,7 @@ import {NewResearchModal} from './components/NewResearchModal';
 import {NucleusProfileModal} from './components/NucleusProfileModal';
 import {NucleusTimelineModal} from './components/NucleusTimelineModal';
 import {OfflineIndicator, PWAUpdateBanner} from './components/PWAInstallControls';
+import {ReminderModal} from './components/ReminderModal';
 import {ResearchTable} from './components/ResearchTable';
 import {SettingsModal} from './components/SettingsModal';
 import {StatusOptionsModal} from './components/StatusOptionsModal';
@@ -22,10 +24,12 @@ import {useEscapeKey} from './hooks/useEscapeKey';
 import {
   AppDatabase,
   AppSettings,
+  EvaluationDeliveryEvent,
   ImportPreviewResult,
   NucleusProfile,
   PaymentTransaction,
   QuickFilterType,
+  RecordReminder,
   ResearchRecord,
   SaveStatus,
   SortConfig,
@@ -35,10 +39,15 @@ import {
 } from './types/research';
 import {
   formatCurrencyToman,
+  formatPersianDate,
   generateId,
   setActiveNumeralSystem,
   toPersianDigits,
 } from './utils/dateAndFormat';
+import {
+  buildDeliveryCorrectionEvent,
+  buildDeliveryEvent,
+} from './utils/delivery';
 import {
   buildImportCommitResult,
   exportResearchToExcel,
@@ -109,6 +118,14 @@ export default function App() {
   } | null>(null);
   const [historyRecordId, setHistoryRecordId] = useState<string | null>(null);
   const [financeRecordId, setFinanceRecordId] = useState<string | null>(null);
+  const [reminderRecordId, setReminderRecordId] = useState<string | null>(null);
+  const [deliveryModalContext, setDeliveryModalContext] = useState<{
+    recordId: string;
+    sourceKind?: 'institution' | 'researcher' | 'manual';
+    defaultTitle?: string;
+    defaultAssignee?: string;
+    editingEvent?: EvaluationDeliveryEvent;
+  } | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -318,6 +335,19 @@ export default function App() {
   const financeRecord = useMemo(
     () => db.records.find((r) => r.id === financeRecordId) ?? null,
     [db.records, financeRecordId],
+  );
+
+  const reminderRecord = useMemo(
+    () => db.records.find((r) => r.id === reminderRecordId) ?? null,
+    [db.records, reminderRecordId],
+  );
+
+  const deliveryRecord = useMemo(
+    () =>
+      deliveryModalContext
+        ? (db.records.find((r) => r.id === deliveryModalContext.recordId) ?? null)
+        : null,
+    [db.records, deliveryModalContext],
   );
 
   const handleUpdateSettings = (nextSettings: AppSettings) => {
@@ -626,6 +656,199 @@ export default function App() {
         };
       }),
     }));
+  };
+
+  // Reminder Handlers
+  const handleSaveReminder = (recordId: string, reminder: RecordReminder) => {
+    const now = new Date().toISOString();
+    const stateLabel = reminder.completed
+      ? 'تکمیل‌شده'
+      : !reminder.enabled
+        ? 'غیرفعال'
+        : `فعال (${toPersianDigits(reminder.days)} روز، موعد ${formatPersianDate(reminder.dueDate)})`;
+
+    commitDbUpdate(
+      (prev) => ({
+        ...prev,
+        records: prev.records.map((rec) => {
+          if (rec.id !== recordId) return rec;
+          const prevLabel = rec.reminder
+            ? `موعد ${formatPersianDate(rec.reminder.dueDate)}`
+            : 'بدون یادآور';
+          return {
+            ...rec,
+            reminder,
+            updatedAt: now,
+            history: [
+              ...rec.history,
+              {
+                id: generateId('h'),
+                timestamp: now,
+                fieldLabel: 'تنظیم یادآور',
+                previousValue: prevLabel,
+                newValue: stateLabel,
+                detail: reminder.note,
+              },
+            ],
+          };
+        }),
+      }),
+      {
+        successToast: reminder.completed
+          ? 'یادآور به عنوان تکمیل‌شده علامت خورد.'
+          : reminder.enabled
+            ? `یادآور برای ${formatPersianDate(reminder.dueDate)} ذخیره شد.`
+            : 'یادآور غیرفعال شد.',
+      },
+    );
+  };
+
+  const handleClearReminder = (recordId: string) => {
+    const now = new Date().toISOString();
+    commitDbUpdate(
+      (prev) => ({
+        ...prev,
+        records: prev.records.map((rec) => {
+          if (rec.id !== recordId || !rec.reminder) return rec;
+          const prevDue = formatPersianDate(rec.reminder.dueDate);
+          return {
+            ...rec,
+            reminder: undefined,
+            updatedAt: now,
+            history: [
+              ...rec.history,
+              {
+                id: generateId('h'),
+                timestamp: now,
+                fieldLabel: 'حذف یادآور',
+                previousValue: `موعد ${prevDue}`,
+                newValue: 'بدون یادآور',
+              },
+            ],
+          };
+        }),
+      }),
+      {successToast: 'یادآور این ردیف حذف شد.', toastTone: 'info'},
+    );
+  };
+
+  // Evaluation Delivery Audit Handlers (Immutable Append-Only)
+  const handleRecordDelivery = (payload: {
+    recordId: string;
+    evaluationTitle: string;
+    assigneeName: string;
+    actualDeliveryDate: string;
+    notes?: string;
+    recordedBy?: string;
+    sourceKind?: 'institution' | 'researcher' | 'manual';
+  }): {ok: boolean; error?: string} => {
+    const targetRec = dbRef.current.records.find((r) => r.id === payload.recordId);
+    if (!targetRec) {
+      return {ok: false, error: 'پرونده پژوهش موردنظر یافت نشد.'};
+    }
+
+    const built = buildDeliveryEvent({
+      ...payload,
+      existingEvents: targetRec.deliveryEvents ?? [],
+    });
+    if (!built.ok || !built.event) {
+      return {ok: false, error: built.error || 'خطا در ثبت رویداد تحویل.'};
+    }
+
+    const event = built.event;
+    const now = event.recordedAt;
+    const saveRes = commitDbUpdate(
+      (prev) => ({
+        ...prev,
+        records: prev.records.map((rec) => {
+          if (rec.id !== payload.recordId) return rec;
+          return {
+            ...rec,
+            updatedAt: now,
+            deliveryEvents: [...(rec.deliveryEvents ?? []), event],
+            history: [
+              ...rec.history,
+              {
+                id: generateId('h'),
+                timestamp: now,
+                fieldLabel: 'ثبت تحویل ارزیابی',
+                previousValue: event.assigneeName,
+                newValue: `${event.evaluationTitle} (تاریخ واقعی: ${formatPersianDate(event.actualDeliveryDate)})`,
+                detail: event.notes,
+                actorName: event.recordedBy,
+              },
+            ],
+          };
+        }),
+      }),
+      {
+        successToast: `تحویل «${event.evaluationTitle}» با تاریخ واقعی ${formatPersianDate(event.actualDeliveryDate)} در سوابق ثبت شد.`,
+      },
+    );
+
+    if (!saveRes.ok) {
+      return {ok: false, error: saveRes.error || 'خطا در ذخیره‌سازی رویداد تحویل.'};
+    }
+    return {ok: true};
+  };
+
+  const handleCorrectDelivery = (payload: {
+    recordId: string;
+    originalEvent: EvaluationDeliveryEvent;
+    newActualDeliveryDate: string;
+    newEvaluationTitle: string;
+    newAssigneeName: string;
+    reasonNote: string;
+    recordedBy?: string;
+  }): {ok: boolean; error?: string} => {
+    const built = buildDeliveryCorrectionEvent({
+      originalEvent: payload.originalEvent,
+      newActualDeliveryDate: payload.newActualDeliveryDate,
+      newEvaluationTitle: payload.newEvaluationTitle,
+      newAssigneeName: payload.newAssigneeName,
+      reasonNote: payload.reasonNote,
+      recordedBy: payload.recordedBy,
+    });
+    if (!built.ok || !built.event) {
+      return {ok: false, error: built.error || 'خطا در ثبت اصلاحیه تحویل.'};
+    }
+
+    const correction = built.event;
+    const now = correction.recordedAt;
+    const saveRes = commitDbUpdate(
+      (prev) => ({
+        ...prev,
+        records: prev.records.map((rec) => {
+          if (rec.id !== payload.recordId) return rec;
+          return {
+            ...rec,
+            updatedAt: now,
+            // Append new correction event; NEVER overwrite or erase originalEvent!
+            deliveryEvents: [...(rec.deliveryEvents ?? []), correction],
+            history: [
+              ...rec.history,
+              {
+                id: generateId('h'),
+                timestamp: now,
+                fieldLabel: 'اصلاح تاریخ تحویل ارزیابی',
+                previousValue: `${payload.originalEvent.evaluationTitle} (${formatPersianDate(payload.originalEvent.actualDeliveryDate)})`,
+                newValue: `${correction.evaluationTitle} (${formatPersianDate(correction.actualDeliveryDate)})`,
+                detail: correction.notes,
+                actorName: correction.recordedBy,
+              },
+            ],
+          };
+        }),
+      }),
+      {
+        successToast: 'اصلاحیه جدید با حفظ سابقه قبلی در تاریخچه ارزیابی‌ها ثبت شد.',
+      },
+    );
+
+    if (!saveRes.ok) {
+      return {ok: false, error: saveRes.error || 'خطا در ذخیره‌سازی اصلاحیه.'};
+    }
+    return {ok: true};
   };
 
   // Financial Handlers
@@ -1079,13 +1302,14 @@ export default function App() {
     }
   };
 
-  const handleExportCsv = (section: 'records' | 'payments' | 'history') => {
+  const handleExportCsv = (section: 'records' | 'payments' | 'history' | 'deliveries') => {
     try {
       exportSectionToCsv(section, db, sortedRecords);
       const labels = {
         records: 'پژوهش‌ها',
         payments: 'پرداخت‌ها',
         history: 'تاریخچه تغییرات',
+        deliveries: 'تحویل ارزیابی‌ها',
       };
       showToast(`خروجی CSV بخش «${labels[section]}» با رمزگذاری استاندارد UTF-8 دانلود شد.`);
     } catch (err) {
@@ -1254,7 +1478,6 @@ export default function App() {
         <TopDashboardBar
           counts={counts}
           activeFilter={activeFilter}
-          delayThresholdDays={settings.delayThresholdDays}
           onSelectFilter={setActiveFilter}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
@@ -1272,7 +1495,6 @@ export default function App() {
           institutionOptions={db.institutionOptions}
           researcherOptions={db.researcherOptions}
           financeOptions={db.financeOptions}
-          delayThresholdDays={settings.delayThresholdDays}
           tableDensity={settings.tableDensity}
           sortConfig={sortConfig}
           onToggleSort={handleToggleSort}
@@ -1290,6 +1512,15 @@ export default function App() {
           }
           onOpenHistory={(id) => setHistoryRecordId(id)}
           onOpenFinance={(id) => setFinanceRecordId(id)}
+          onOpenReminder={(id) => setReminderRecordId(id)}
+          onOpenDelivery={(recordId, sourceKind, defaultTitle, defaultAssignee) =>
+            setDeliveryModalContext({
+              recordId,
+              sourceKind,
+              defaultTitle,
+              defaultAssignee,
+            })
+          }
           onDeleteRecord={(id) => setDeleteConfirmId(id)}
           onAddQuickRecord={handleAddRecord}
           onResetFilters={() => {
@@ -1361,6 +1592,35 @@ export default function App() {
           record={historyRecord}
           onClose={() => setHistoryRecordId(null)}
           onAddManualLog={handleAddManualHistory}
+          onOpenNewDelivery={(recordId) =>
+            setDeliveryModalContext({recordId, sourceKind: 'manual'})
+          }
+          onCorrectDeliveryEvent={(recordId, editingEvent) =>
+            setDeliveryModalContext({recordId, editingEvent})
+          }
+        />
+      )}
+
+      {reminderRecord && (
+        <ReminderModal
+          record={reminderRecord}
+          defaultDays={settings.delayThresholdDays}
+          onClose={() => setReminderRecordId(null)}
+          onSaveReminder={handleSaveReminder}
+          onClearReminder={handleClearReminder}
+        />
+      )}
+
+      {deliveryRecord && deliveryModalContext && (
+        <DeliveryModal
+          record={deliveryRecord}
+          sourceKind={deliveryModalContext.sourceKind}
+          defaultTitle={deliveryModalContext.defaultTitle}
+          defaultAssignee={deliveryModalContext.defaultAssignee}
+          editingEvent={deliveryModalContext.editingEvent}
+          onClose={() => setDeliveryModalContext(null)}
+          onRecordDelivery={handleRecordDelivery}
+          onCorrectDelivery={handleCorrectDelivery}
         />
       )}
 

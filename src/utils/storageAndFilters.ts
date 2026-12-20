@@ -13,12 +13,14 @@ import {
   TableColumn,
 } from '../types/research';
 import {
-  calculateDwellDays,
   generateId,
+  getTodayLocalIso,
+  normalizeDateOnlyInput,
   normalizePersianText,
   toAsciiDigits,
 } from './dateAndFormat';
 import {getTotalPaid} from './finance';
+import {isRecordReminderOverdue} from './reminder';
 import {
   normalizeSettingsStrict,
   validateAndNormalizeDatabase,
@@ -183,11 +185,8 @@ export function getOptionById(options: StatusOption[], id: string): StatusOption
 
 export {getTotalPaid} from './finance';
 
-export function isDelayedRecord(record: ResearchRecord, thresholdDays = 10): boolean {
-  return (
-    calculateDwellDays(record.institutionStatusChangedAt) > thresholdDays ||
-    calculateDwellDays(record.researcherStatusChangedAt) > thresholdDays
-  );
+export function isDelayedRecord(record: ResearchRecord, _thresholdDays = 10): boolean {
+  return isRecordReminderOverdue(record);
 }
 
 export function isMyActionRequired(
@@ -330,11 +329,8 @@ function tryParseNumber(val: string): number | null {
 }
 
 function tryNormalizeDateKey(val: string): string | null {
-  const ascii = toAsciiDigits(val).trim();
-  const match = ascii.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
-  if (!match) return null;
-  const [, y, m, d] = match;
-  return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+  const normalized = normalizeDateOnlyInput(val);
+  return normalized || null;
 }
 
 function detectCustomColumnType(
@@ -394,13 +390,11 @@ export function sortRecords(
       const options = isInst ? institutionOptions : researcherOptions;
       const aId = isInst ? a.institutionStatusId : a.researcherStatusId;
       const bId = isInst ? b.institutionStatusId : b.researcherStatusId;
-      const aChangedAt = isInst ? a.institutionStatusChangedAt : a.researcherStatusChangedAt;
-      const bChangedAt = isInst ? b.institutionStatusChangedAt : b.researcherStatusChangedAt;
+      const aDue = a.reminder?.enabled && !a.reminder.completed ? a.reminder.dueDate : '9999-12-31';
+      const bDue = b.reminder?.enabled && !b.reminder.completed ? b.reminder.dueDate : '9999-12-31';
 
       if (statusSortBy === 'dwell') {
-        const aDays = calculateDwellDays(aChangedAt);
-        const bDays = calculateDwellDays(bChangedAt);
-        if (aDays !== bDays) return (aDays - bDays) * mult;
+        if (aDue !== bDue) return aDue.localeCompare(bDue) * mult;
       }
 
       const aIdx = options.findIndex((o) => o.id === aId);
@@ -409,9 +403,7 @@ export function sortRecords(
       const normB = bIdx === -1 ? Number.MAX_SAFE_INTEGER : bIdx;
       if (normA !== normB) return (normA - normB) * mult;
 
-      const aDays = calculateDwellDays(aChangedAt);
-      const bDays = calculateDwellDays(bChangedAt);
-      if (aDays !== bDays) return (aDays - bDays) * mult;
+      if (aDue !== bDue) return aDue.localeCompare(bDue) * mult;
 
       const aLabel = options[aIdx]?.label ?? '';
       const bLabel = options[bIdx]?.label ?? '';
@@ -474,7 +466,7 @@ export function exportFullBackupJSON(db: AppDatabase): void {
   const blob = new Blob([payload], {type: 'application/json;charset=utf-8'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getTodayLocalIso();
   a.href = url;
   a.download = `risv-backup-${today}.json`;
   document.body.appendChild(a);

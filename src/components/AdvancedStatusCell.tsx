@@ -1,10 +1,9 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
-  AlertTriangle,
   Check,
   ChevronDown,
-  Clock,
+  ClipboardCheck,
   Plus,
   Settings2,
   UserPlus,
@@ -12,14 +11,11 @@ import {
 } from 'lucide-react';
 import {COLOR_PALETTE} from '../data/defaults';
 import {StatusOption} from '../types/research';
-import {calculateDwellDays, toPersianDigits} from '../utils/dateAndFormat';
 
 interface AdvancedStatusCellProps {
   currentOptionId: string;
   options: StatusOption[];
   assignees: string[];
-  changedAt: string;
-  delayThresholdDays?: number;
   onSelectStatus: (newStatusId: string) => void;
   onUpdateAssignees: (newAssignees: string[]) => void;
   onQuickCreateOption: (payload: {
@@ -28,18 +24,18 @@ interface AdvancedStatusCellProps {
     textColor: string;
   }) => {ok: boolean; message?: string};
   onOpenOptionsManager: () => void;
+  onOpenDelivery?: (defaultTitle: string, defaultAssignee: string) => void;
 }
 
 export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
   currentOptionId,
   options,
   assignees,
-  changedAt,
-  delayThresholdDays = 10,
   onSelectStatus,
   onUpdateAssignees,
   onQuickCreateOption,
   onOpenOptionsManager,
+  onOpenDelivery,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [addingTag, setAddingTag] = useState(false);
@@ -71,9 +67,6 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
       bgColor: '#E2E8F0',
       textColor: '#1E293B',
     };
-
-  const dwellDays = calculateDwellDays(changedAt);
-  const isOverdue = dwellDays > delayThresholdDays;
 
   useEffect(() => {
     if (addingTag) {
@@ -228,27 +221,21 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
         </div>
       </div>
 
-      {/* Bottom Meta Line: Dwell Days Counter + Quick Add Person */}
-      <div className="flex items-center justify-between gap-2 text-[14px]">
-        <span
-          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 tabular-nums font-medium text-[14px] ${
-            isOverdue
-              ? 'border border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
-              : 'text-slate-500 dark:text-slate-400'
-          }`}
-          title={
-            isOverdue
-              ? `توقف بیش از ${toPersianDigits(delayThresholdDays)} روز در این مرحله (نیاز به پیگیری)`
-              : 'مدت ماندگاری در مرحله فعلی'
-          }
-        >
-          {isOverdue ? (
-            <AlertTriangle className="h-3.5 w-3.5 text-rose-600 shrink-0" />
-          ) : (
-            <Clock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-          )}
-          <span>{toPersianDigits(dwellDays)} روز</span>
-        </span>
+      {/* Bottom Meta Line: Record Delivery Action + Quick Add Person */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[14px]">
+        {onOpenDelivery ? (
+          <button
+            type="button"
+            onClick={() => onOpenDelivery(currentOption.label, assignees[0] ?? '')}
+            title="ثبت دائمی تحویل ارزیابی یا وظیفه با تاریخ واقعی شمسی"
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[14px] text-emerald-700 transition hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/50 cursor-pointer"
+          >
+            <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
+            <span>ثبت تحویل</span>
+          </button>
+        ) : (
+          <span />
+        )}
 
         {addingTag ? (
           <div className="flex items-center gap-1">
@@ -457,8 +444,21 @@ export const AdvancedStatusCell: React.FC<AdvancedStatusCellProps> = ({
               </div>
             </div>
 
-            {/* Manage Options Footer */}
-            <div className="border-t border-slate-100 p-1.5 dark:border-slate-800">
+            {/* Delivery & Manage Options Footer */}
+            <div className="border-t border-slate-100 p-1.5 space-y-1 dark:border-slate-800">
+              {onOpenDelivery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsOpen(false);
+                    onOpenDelivery(currentOption.label, assignees[0] ?? '');
+                  }}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-[14px] font-medium text-emerald-800 transition hover:bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950 cursor-pointer"
+                >
+                  <ClipboardCheck className="h-4 w-4" />
+                  <span>ثبت تحویل در تاریخچه ارزیابی</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

@@ -15,6 +15,7 @@ import {
   formatCurrencyToman,
   formatPersianDate,
   generateId,
+  getTodayLocalIso,
   toPersianDigits,
 } from '../utils/dateAndFormat';
 import {
@@ -22,6 +23,7 @@ import {
   parseOptionalBudget,
   validatePaymentInput,
 } from '../utils/finance';
+import {JalaliDatePicker} from './JalaliDatePicker';
 
 interface FinanceModalProps {
   record: ResearchRecord;
@@ -50,7 +52,7 @@ export const FinanceModal: React.FC<FinanceModalProps> = ({
   onOpenFinanceOptions,
 }) => {
   const [amount, setAmount] = useState('');
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => getTodayLocalIso());
   const [paidTo, setPaidTo] = useState('پژوهشگر');
   const [description, setDescription] = useState('');
   const [currencyUnit, setCurrencyUnit] = useState<'toman' | 'rial'>('toman');
@@ -75,7 +77,7 @@ export const FinanceModal: React.FC<FinanceModalProps> = ({
 
   const resetForm = () => {
     setAmount('');
-    setDate(new Date().toISOString().slice(0, 10));
+    setDate(getTodayLocalIso());
     setPaidTo('پژوهشگر');
     setDescription('');
     setCurrencyUnit('toman');
@@ -405,13 +407,13 @@ export const FinanceModal: React.FC<FinanceModalProps> = ({
 
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
-                  تاریخ پرداخت
+                  تاریخ پرداخت (شمسی)
                 </label>
-                <input
-                  type="date"
+                <JalaliDatePicker
                   value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 tabular-nums focus:border-slate-400 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  onChange={setDate}
+                  ariaLabel="تاریخ پرداخت شمسی"
+                  required
                 />
               </div>
 

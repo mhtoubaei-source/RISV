@@ -1,6 +1,7 @@
 import React from 'react';
 import {AlertTriangle, Download, RotateCcw} from 'lucide-react';
 import {STORAGE_KEY} from '../data/defaults';
+import {getTodayLocalIso} from '../utils/jalali';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -30,7 +31,7 @@ export class ErrorBoundary extends React.Component<
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `risv-emergency-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `risv-emergency-backup-${getTodayLocalIso()}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
